@@ -36,3 +36,8 @@ svp/jegan_check_scores.json
 svp/*_report.md
 svp/jegan_review.md
 svp/results_*.txt
+
+# Agentic edition: local secrets and build output
+agentic/.env
+agentic/.langgraph_api/
+agentic/docs/build/node_modules/

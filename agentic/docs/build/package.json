@@ -1,0 +1,10 @@
+{
+  "name": "shield-agentic-slides",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Builds ../Shield_agentic_slides.pptx (node slides.js)",
+  "type": "commonjs",
+  "dependencies": {
+    "pptxgenjs": "3.12.0"
+  }
+}

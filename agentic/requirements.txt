@@ -1,0 +1,16 @@
+# Agentic edition (Python 3.12, its own venv: agentic/.venv). The base dashboard's requirements stay as they are.
+langchain>=1.5
+langgraph>=1.2
+langsmith>=0.16
+langgraph-cli[inmem]>=0.4      # langgraph dev: LangGraph Studio (agent graph UI)
+langchain-anthropic>=1.7       # optional LLM providers; add the one your Tech Coach approves
+langchain-openai>=1.8
+langchain-ollama>=1.2
+python-dotenv>=1.0
+rich>=13
+streamlit>=1.50
+numpy>=1.26
+scipy>=1.11
+plotly>=5.20
+openpyxl>=3.1                  # builds docs/Shield_agents.xlsx
+pytest>=8.0

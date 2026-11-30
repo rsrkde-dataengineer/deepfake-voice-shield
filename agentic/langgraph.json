@@ -1,7 +1,7 @@
 {
   "dependencies": ["."],
   "graphs": {
-    "call_guardian": "./studio.py:call_guardian",
-    "learning_loop": "./studio.py:learning_loop"
-  }
+    "ivr_screen": "./studio.py:ivr_screen"
+  },
+  "env": ".env"
 }

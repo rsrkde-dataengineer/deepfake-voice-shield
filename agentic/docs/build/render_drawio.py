@@ -1,5 +1,5 @@
 """Render each page of a .drawio file to PNG with the diagrams.net viewer in headless Chrome (needs playwright).
-usage: python render_drawio.py ../Shield_agentic_architecture.drawio ../img hld lld runtime gke learning"""
+usage: python render_drawio.py ../Shield_phase1_architecture.drawio ../img flow lld gke"""
 import html, json, sys
 import xml.etree.ElementTree as ET
 from pathlib import Path

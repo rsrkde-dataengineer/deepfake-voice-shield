@@ -1,7 +1,7 @@
-"""Deepfake Voice Shield, agentic edition.
+"""Deepfake Voice Shield, phase 1: three agents behind the IVR.
 
-A team of agents (LangGraph + LangChain tools) built on the verified Shield engine in ../vshield. The agents decide what
-to look at, what to ask next and what to hand over; the scoring stays in the same deterministic, tested code.
+IVR API -> Orchestrator -> Synthetic Voice Agent (Spectra-AASIST) -> [Similarity Agent (NVIDIA TitaNet)]
+        -> Recommendation Agent (rules decide, optional LLM writes the story) -> handoff to the care agent.
 """
 import sys
 from pathlib import Path

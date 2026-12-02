@@ -4,7 +4,7 @@
  *
  * The page (index.html) and the audio (.mp3 / .m4a) sit in one Drive folder. This script only serves them; it never
  * writes anything. Deploy as a web app: Execute as "Me", Who has access "Anyone within <your organization>".
- * Open a section directly with ?page=same (or demo, ears, evidence, about, vision, value).
+ * Open a section directly with ?page=same (or game, demo, ears, evidence, about, vision, value).
  *
  * Updating: upload the new folder (or file) again. The script always uses the newest copy and skips the Trash.
  *
@@ -12,7 +12,7 @@
  * submitted to the sprint (folder "Deepfake Voice Shield web") is never touched.
  */
 var FOLDER_NAME = 'Deepfake Voice Shield SVP';
-var PAGES = ['about', 'demo', 'same', 'ears', 'evidence', 'vision', 'value'];
+var PAGES = ['about', 'demo', 'same', 'game', 'ears', 'evidence', 'vision', 'value'];
 
 /** Serves the site. */
 function doGet(e) {

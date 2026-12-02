@@ -196,6 +196,56 @@ def evaluation() -> dict:
             "vbins": [round(float(x), 4) for x in vbins], "sbins": [round(float(x), 4) for x in sbins]}
 
 
+def scoreboard(calls: list[dict]) -> list[list[str]]:
+    """'Shield in numbers' on the About page: [value, label, detail], every figure computed here from the evaluation
+    (held-out test-clean through the phone line), the voice library results and the seven demo calls."""
+    import csv
+    rep = json.loads(EVAL.read_text())["splits"]["test-clean"]
+    counts, m = rep["counts"], rep["channels"]["telephone"]
+    sv, vp = m["synthetic_voice"], m["voiceprint"]
+    n_fake, n_real = counts["fake_test_clips"], counts["real_test_clips"]
+    caught = round(sum(r * counts[f"{a}_clips"] for a, r in sv["detection_rate"].items()))
+    false_alarms = round(sv["false_alarm_rate"] * n_real)
+    same = round(vp["accept_rate"]["same_speaker"] * n_real)
+    clones, fooling, flagged = counts["chatterbox_clone_clips"], m["clones_fooling_voiceprint"], m["of_those_flagged_synthetic"]
+    imp = vp["impostors"]
+    rtf = sv["seconds_per_audio_second"]
+    story = [c for c in calls if c["id"] in STORY]
+    expected = {c["id"]: load_call(c["id"])["expected_action"] for c in story}
+    ok = sum(c["snaps"][-1]["action"] == expected[c["id"]] for c in story)
+    risk = lambda action: [c["snaps"][-1]["risk"] for c in story if expected[c["id"]] == action]  # noqa: E731
+    genuine, attacks, agents = risk("PROCEED"), risk("ESCALATE"), risk("AUTHORIZED_AGENT")
+    span = lambda v: f"{min(v):.0f}–{max(v):.0f}%" if len(v) > 1 else f"{v[0]:.0f}%"  # noqa: E731
+    tiles = [
+        [f"{caught / n_fake:.0%}", "of fake voices caught",
+         f"{caught} of {n_fake} AI clones and synthetic voices, on held-out audio through a phone line."],
+        [f"{false_alarms / n_real:.0%}", "of real customers wrongly flagged", f"{false_alarms} of {n_real} real voices."],
+        [f"{flagged / fooling:.0%}", "of clones caught after fooling the voiceprint",
+         f"{fooling} of {clones} voice clones ({fooling / clones:.0%}) passed a voiceprint-only check. Shield caught all "
+         f"{flagged}."],
+    ]
+    if LIB_RESULTS.exists():
+        rows = [r for r in csv.DictReader(open(LIB_RESULTS)) if r["truth"] == "ai"]
+        today = sum(float(r["today_p_clean"]) >= 0.5 for r in rows)
+        ens = sum(float(r["ens_min_clean"]) < 0 for r in rows)
+        tools = len({r["made_by"].replace(" voice clone", "") for r in rows})
+        tiles.append([f"{today / len(rows):.0%} → {ens / len(rows):.0%}", "of the latest AI voices caught: today → upgraded",
+                      f"{len(rows)} voices from {tools} AI tools (ElevenLabs, ChatGPT, Gemini, Grok, Qwen, cloning apps): "
+                      f"{today} caught today, {ens} by the upgraded detector in testing."])
+    tiles += [
+        [f"{same / n_real:.1%}", "of genuine customers recognised by voice",
+         f"{same} of {n_real}; the other {n_real - same} would get one quick question."],
+        [f"{imp['accepted'] / imp['pairs']:.0%}", "of impostors accepted",
+         f"{imp['accepted']} of {imp['pairs']:,} same-gender impersonation attempts."],
+        [f"{ok} of {len(story)}", "demo calls decided as expected",
+         f"{len(genuine)} genuine customers through at {span(genuine)} risk, {len(attacks)} attacks escalated at "
+         f"{span(attacks)}, {len(agents)} disclosed AI assistant handled with consent."],
+        [f"{1 / rtf:.0f}×", "faster than real time",
+         f"The deepfake detector scores 15 s of caller audio in {15 * rtf:.1f} s, on a laptop with no GPU."],
+    ]
+    return tiles
+
+
 def quiz(calls: list[dict], match_at: float) -> list[dict]:
     """Test your ears: one caller-only clip per call, with the scores both models gave exactly that audio."""
     by_id = {c["id"]: c for c in calls}
@@ -244,6 +294,8 @@ def encode_audio(cid: str, call: dict) -> Path:
 
 OWN_CALLS = ["team_real", "team_clone"]          # the team's own-voice calls first: the stars of the SVP demo
 GAME = Path(__file__).resolve().parents[1] / "game.json"
+LIBRARY = Path(__file__).resolve().parents[1] / "library.json"   # Game tab: Voice samples 2 (svp/voice_library.py)
+LIB_RESULTS = Path(__file__).resolve().parents[1] / "voice_library_results.csv"   # the full table, same script
 
 
 def encode_m4a(cid: str) -> Path:
@@ -267,10 +319,12 @@ def main():
     ears = quiz(calls, ev["decision"]["voiceprint_match"])
     data = {"calls": calls, "models": detectors.MODEL_NAMES, "content": content(), "money": money(), "evaluation": ev,
             "quiz": ears, "icons": json.loads(ICONS.read_text()),
-            "game": json.loads(GAME.read_text()) if GAME.exists() else None}
+            "game": json.loads(GAME.read_text()) if GAME.exists() else None,
+            "library": json.loads(LIBRARY.read_text()) if LIBRARY.exists() else None, "scoreboard": scoreboard(calls)}
     data["content"]["DATA_ETHICS"] = (
         "Open and synthetic data, plus our own team: LibriSpeech readers (CC BY 4.0), Kokoro voices (Apache-2.0), and "
-        "our teammates' real voices (Pavithra, Rajkumar) and AI clones of them, recorded and cloned with their consent. Accounts "
+        "our teammates' real voices (Pavithra, Pooja, Rajkumar) and AI clones of Pavithra, Rajkumar and Jegan, recorded and "
+        "cloned with their consent; and AI voices we generated with ElevenLabs, ChatGPT, Gemini, Grok and Qwen3-TTS. Accounts "
         "and caller IDs are fictional; no customer data. In production, voiceprints are enrolled with consent and kept "
         "as embeddings, never as recordings.")
     blob = json.dumps(data, ensure_ascii=False, indent=1).replace("</", "<\\/")

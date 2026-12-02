@@ -360,6 +360,7 @@
   <nav aria-label="Main">
     <button data-go="demo" class="nav-cta"><span class="ico" id="nav-play"></span>Live Demo</button>
     <button data-go="same">Real or clone?</button>
+    <button data-go="game">Game</button>
     <button data-go="ears">Test your ears</button>
     <button data-go="evidence">Evidence</button>
     <span class="sep" aria-hidden="true"></span>
@@ -375,6 +376,7 @@
 <div class="page" id="page-evidence" hidden></div>
 <div class="page" id="page-same" hidden></div>
 <div class="page" id="page-ears" hidden></div>
+<div class="page" id="page-game" hidden></div>
 <div class="page" id="page-demo" hidden>
   <div class="layout">
     <aside>
@@ -446,7 +448,7 @@
     ESCALATE: [CRITICAL, "⛔", "Escalate to Fraud"], AUTHORIZED_AGENT: [INFO, "🤖", "Authorised AI agent"] };
   var EVENT_TAGS = { consent_approved: [GOOD, "customer approved on phone"],
     owner_approved: [GOOD, "account holder approved on phone"], owner_denied: [CRITICAL, "account holder tapped Not me"] };
-  var PAGES = ["about", "demo", "same", "ears", "evidence", "vision", "value"];
+  var PAGES = ["about", "demo", "same", "game", "ears", "evidence", "vision", "value"];
   var GS = !!(window.google && google.script && google.script.run);
   var CUR = null;
 
@@ -507,7 +509,8 @@
     if (PAGES.indexOf(name) < 0) name = "about";
     if (name === CUR) return;
     if (CUR === "demo") { stopAll(); render(); }
-    if (CUR === "ears") quizStop();
+    if (CUR === "ears") EARS.stop();
+    if (CUR === "game") GAMEQ.stop();
     if (CUR === "same") gameStop();
     CUR = name;
     PAGES.forEach(function (p) { $("page-" + p).hidden = p !== name; });
@@ -515,7 +518,8 @@
       b.classList.toggle("active", b.getAttribute("data-go") === name);
     });
     window.scrollTo(0, 0);
-    if (name === "ears") quizPrefetch();
+    if (name === "ears") EARS.prefetch();
+    if (name === "game") GAMEQ.prefetch();
     if (name === "same") gamePrefetch();
     if (push) {
       if (GS) {
@@ -595,6 +599,17 @@
         return "<div><b>" + esc(s[0]) + "</b><span>" + esc(s[1]) + "</span></div>";
       }).join("") + "</div></div></section>");
     h.push('<div class="wrap">');
+    if (DATA.scoreboard) {   // Shield in numbers: computed by export.py from the evaluation, the voice library and the calls
+      h.push('<section class="section" id="in-numbers">' + head("Shield in numbers", "Measured on our own test sets, not " +
+        "claimed.") + '<div class="grid g4">' + DATA.scoreboard.map(function (s) {
+          return '<div class="kpi"><div class="value" style="color:' + GOOD + '">' + esc(s[0]) + '</div><div class="label" ' +
+            'style="color:var(--ink);font-weight:700;margin-top:2px">' + esc(s[1]) + '</div><div class="sub">' + esc(s[2]) +
+            "</div></div>";
+        }).join("") + '</div><p class="small" style="margin-top:12px">' + esc(C.PROOF_LIMITS) + " The latest AI voices are " +
+        "clips our team made with each tool; the upgraded detector is still in testing and was tuned partly on them. " +
+        '<button class="linkish" data-go="evidence">See the evidence &rarr;</button> &nbsp;<button class="linkish" ' +
+        'data-go="game">Play the Game &rarr;</button></p></section>');
+    }
     h.push('<section class="section">' + head("The problem: agents can't hear the difference") + tiles(C.THREATS, "g3") +
       '<div class="callout">' + icon("swap_calls") + "<div>" + esc(C.TRANSFER_PROBLEM) + "</div></div></section>");
     h.push('<section class="section">' + head("How it works", "Historical record matching and acoustic signal analysis, " +
@@ -610,10 +625,12 @@
     h.push('<section class="section">' + head("Shield advises. People decide.", "Human oversight at every step: the agent, " +
       "the customer and the fraud team stay in control.") + tiles(C.HUMAN_IN_THE_LOOP, "g5") +
       '<div class="callout info">' + icon("smart_toy") + "<div>" + esc(C.AI_ASSISTANTS) + "</div></div></section>");
-    h.push('<section class="section">' + head("Measured, not claimed") + '<div class="grid g4">' + C.PROOF.map(function (s) {
-      return '<div class="num-tile"><b>' + esc(s[0]) + "</b><span>" + esc(s[1]) + "</span></div>";
-    }).join("") + '</div><p class="small" style="margin-top:12px">' + esc(C.PROOF_LIMITS) + ' <button class="linkish" ' +
-      'data-go="evidence">See the evidence &rarr;</button></p></section>');
+    if (!DATA.scoreboard) {
+      h.push('<section class="section">' + head("Measured, not claimed") + '<div class="grid g4">' + C.PROOF.map(function (s) {
+        return '<div class="num-tile"><b>' + esc(s[0]) + "</b><span>" + esc(s[1]) + "</span></div>";
+      }).join("") + '</div><p class="small" style="margin-top:12px">' + esc(C.PROOF_LIMITS) + ' <button class="linkish" ' +
+        'data-go="evidence">See the evidence &rarr;</button></p></section>');
+    }
     h.push('<section class="section"><div class="grid g2">' + tile("hub", "Built with", C.BUILT_WITH) +
       tile("lock", "Data and ethics", C.DATA_ETHICS) + "</div></section>");
     if (teamReady()) {
@@ -888,7 +905,7 @@
   function gameStop() { gAudio.pause(); gameIcons(); }
   function gamePlay(file) {
     if (gCur === file && !gAudio.paused) { gameStop(); return; }
-    audio.pause(); qAudio.pause();
+    audio.pause(); EARS.stop(); GAMEQ.stop();
     audioURL(file, function (url) {
       if (gCur !== file) { gCur = file; gAudio.src = url; }
       var p = gAudio.play();
@@ -896,16 +913,21 @@
       gameIcons();
     });
   }
+  // The name stays in the page title only; text from the game data refers to her as "her".
+  function anon(s) {
+    return String(s).replace(/An AI clone of Pavithra/g, "An AI clone of her voice").replace(/^Pavithra, a real human/, "A real human")
+      .replace(/(matches|not) Pavithra's voiceprint/g, "$1 the voiceprint on file").replace(/Pavithra's/g, "her").replace(/Pavithra/g, "her");
+  }
   function layerLine(c) {
     var lines = [];
     lines.push('<div class="layer">' + icon("graphic_eq") + "<div><b>Deepfake detector (Spectra-AASIST): " + c.pText +
       " synthetic</b><div class=\"small\">" + (c.ai ? "Hears synthetic speech." : "Hears a human-sounding voice.") +
       "</div></div></div>");
-    lines.push('<div class="layer">' + icon("verified_user") + "<div><b>Voiceprint vs Pavithra (NVIDIA TitaNet): " + c.simText +
+    lines.push('<div class="layer">' + icon("verified_user") + "<div><b>Voiceprint vs the account holder (NVIDIA TitaNet): " + c.simText +
       "</b><div class=\"small\">" + (c.match ? "Matches her voice on file." : c.sim <= 0.55 ? "Not her voice on file." :
       "Close, but not confirmed.") + "</div></div></div>");
     var a = ACTION[c.action];
-    lines.push('<div class="layer">' + icon("shield") + "<div><b>Shield: " + esc(c.verdict) + "</b><div style=\"margin-top:6px\">" +
+    lines.push('<div class="layer">' + icon("shield") + "<div><b>Shield: " + esc(anon(c.verdict)) + "</b><div style=\"margin-top:6px\">" +
       badge(a[1] + " " + a[2], a[0]) + "</div>" + (c.truth === "real" && c.action === "STEP_UP" ?
       '<div class="small" style="margin-top:6px">This clip was recorded on a different day and phone than her voiceprint, ' +
       "so Shield asks one quick question. A real customer answers it in seconds; a clone can't.</div>" : "") + "</div></div>");
@@ -914,24 +936,24 @@
   function catcher(c) {   // in words: which layer stopped this clone
     if (c.ai && c.match) return "the voiceprint was fooled, but the deepfake detector heard " + c.pText + " synthetic speech";
     if (c.ai) return "the deepfake detector heard " + c.pText + " synthetic speech";
-    if (c.sim <= 0.55) return "the deepfake detector was fooled (" + c.pText + "), but the voiceprint said it isn't Pavithra (" + c.simText + ")";
+    if (c.sim <= 0.55) return "the deepfake detector was fooled (" + c.pText + "), but the voiceprint said it isn't her (" + c.simText + ")";
     return "it didn't match her voiceprint (" + c.simText + "), so Shield asked for a check";
   }
   function renderSame() {
     var G = DATA.game, h = [];
     if (!G) { $("page-same").innerHTML = ""; return; }
-    h.push(hero("Real or clone?", "Same person. Two voices. <span>Which one is really Pavithra?</span>", "Pavithra is on our team. " +
-      "In each round, one voice is her and the other is an AI clone of her voice. Listen, pick the real Pavithra, then see " +
+    h.push(hero("Real or clone?", "Same person. Two voices. <span>Which one is really Pavithra?</span>", "She is on our team. " +
+      "In each round, one voice is her and the other is an AI clone of her voice. Listen, pick the real one, then see " +
       "what Shield heard."));
     h.push('<div class="wrap">');
     G.rounds.forEach(function (r, ri) {
-      h.push('<section class="section" id="round-' + r.id + '"><h2>' + esc(r.title) + '</h2><p class="intro">Both voices say: “' +
+      h.push('<section class="section" id="round-' + r.id + '"><h2>' + esc(anon(r.title)) + '</h2><p class="intro">Both voices say: “' +
         esc(r.sentence) + '”</p><div class="vs">' + r.clips.map(function (c) {
           return '<div class="voice" id="v-' + r.id + "-" + c.key + '"><div class="vname">Voice ' + c.key + "</div>" +
             '<button class="gplay" data-gplay="' + c.file + '" aria-label="Play voice ' + c.key + '">' + icon("play_arrow") +
             '</button><div class="gbar"><div data-gbar="' + c.file + '"></div></div><div class="small">' + c.seconds.toFixed(1) +
             ' s</div><button class="gpick" data-round="' + ri + '" data-key="' + c.key + '">Voice ' + c.key +
-            " is the real Pavithra</button></div>";
+            " is the real voice</button></div>";
         }).join("") + '</div><div class="reveal" id="reveal-' + r.id + '" hidden></div></section>');
     });
     h.push('<div id="game-summary"></div></div>');
@@ -968,10 +990,10 @@
       if (ok) right++;
       box.hidden = false;
       box.innerHTML = '<div class="result" style="color:' + (ok ? GOOD : CRITICAL) + '">' + (ok ? "Right! " : "Fooled! ") +
-        "Voice " + real.key + " is the real Pavithra.</div><div class=\"grid g2\">" + r.clips.map(function (c) {
+        "Voice " + real.key + " is the real one.</div><div class=\"grid g2\">" + r.clips.map(function (c) {
           return '<div class="tile"><span class="who-tag" style="background:' + (c.truth === "real" ? GOOD : CRITICAL) + '">Voice ' +
             c.key + ": " + (c.truth === "real" ? "real" : "AI clone") + '</span><p style="margin:8px 0 4px;color:var(--ink)">' +
-            esc(c.what) + "</p>" + layerLine(c) + "</div>";
+            esc(anon(c.what)) + "</p>" + layerLine(c) + "</div>";
         }).join("") + "</div>";
     });
     var S2 = $("game-summary");
@@ -983,101 +1005,201 @@
       clones.map(function (c, i) { return "Clone " + (i + 1) + ": " + esc(catcher(c)) + "."; }).join("<br>") +
       "<br><b style=\"color:#fff\">Different clones beat different defences. Shield never relies on one signal.</b></div>" +
       '<div class="cta" style="margin-top:8px">' +
-      (teamName() ? '<div style="width:100%;color:#d6d4ce">Now a full call. We cloned ' + esc(teamName() === DATA.game.person ?
-        "her" : teamName()) + " too:</div>" +
-        '<button class="bigbtn primary" data-call="team_clone">' + icon("play_arrow") + " Watch " + esc(teamName()) +
-        "'s clone call</button>" + '<button class="bigbtn ghost" data-call="team_real">' + icon("play_arrow") + " Watch " +
-        esc(teamName()) + "'s real call</button>" : "") +
+      (teamName() ? '<div style="width:100%;color:#d6d4ce">Now a full call. We cloned her too:</div>' +
+        '<button class="bigbtn primary" data-call="team_clone">' + icon("play_arrow") + " Watch the clone call</button>" +
+        '<button class="bigbtn ghost" data-call="team_real">' + icon("play_arrow") + " Watch the real call</button>" : "") +
       '<button class="bigbtn ghost" id="game-reset">' + icon("replay") + " Play again</button></div></div>";
   }
 
   // =========================================================================================================
-  // Test your ears: listen, guess human or AI, then see what the two models heard on the same audio
+  // Test your ears / Game: listen, guess human or AI, then see what Shield's models heard on exactly that audio.
+  // One engine, two pages. "ears": the six demo-call callers in one round. "game" (SVP demo): rounds of four; round 1
+  // is the director's pick, the rest come from DATA.library (Voice samples 2, scored by svp/voice_library.py), and each
+  // reveal names the AI that made the voice and adds the upgraded ensemble that is still in testing.
   // =========================================================================================================
-  var QA = {}, qAudio = new Audio(), qCur = -1;
-  qAudio.preload = "auto";
-  function renderEars() {
-    var Q = DATA.quiz, h = [];
-    h.push(hero("Test your ears", "Agents can't hear the difference. <span>Can you?</span>", Q.length + " callers from our " +
-      "demo calls. Listen to each one and decide: a real human, or an AI-generated voice? After each answer you see what " +
-      "Shield's two models heard on exactly the audio you just played."));
-    h.push('<div class="wrap"><section class="section"><div class="scorebar"><span id="q-score"></span>' +
-      '<button class="chipbtn" id="q-reset">Start again</button></div><div class="grid g3">' + Q.map(function (q, i) {
-        return '<div class="qcard"><div class="qhead"><button class="qplay" data-qplay="' + i + '" aria-label="Play caller ' +
-          q.letter + '">' + icon("play_arrow") + '</button><div style="flex:1;min-width:0"><div class="qtitle">Caller ' + q.letter +
-          '</div><div class="qbar"><div id="qbar-' + i + '"></div></div><div class="small">' + q.seconds.toFixed(1) +
-          ' s of caller audio</div></div></div><div class="small" style="font-weight:650;color:var(--ink)">Human or AI-generated?' +
-          '</div><div class="qanswers"><button data-qa="human" data-q="' + i + '">Human</button><button data-qa="ai" data-q="' +
-          i + '">AI-generated</button></div><div id="qr-' + i + '" hidden></div></div>';
-      }).join("") + '</div><p class="small" style="margin-top:16px">Live scoring of your own voice runs in the Python ' +
-      "prototype (\"Try your voice\"). Here the scores are the ones NVIDIA TitaNet-Large and Spectra-AASIST produced on " +
-      "these clips; the voiceprint is compared with the account holder each caller claims to be.</p></section></div>");
-    $("page-ears").innerHTML = h.join("");
-    $("page-ears").addEventListener("click", function (e) {
-      var p = e.target.closest("[data-qplay]");
-      if (p) { quizPlay(+p.getAttribute("data-qplay")); return; }
-      var a = e.target.closest("[data-qa]");
-      if (a && !a.disabled) { QA[+a.getAttribute("data-q")] = a.getAttribute("data-qa"); quizRender(); return; }
-      if (e.target.id === "q-reset") { QA = {}; quizStop(); quizRender(); }
-    });
-    qAudio.addEventListener("timeupdate", function () {
-      if (qCur >= 0 && qAudio.duration) $("qbar-" + qCur).style.width = (100 * qAudio.currentTime / qAudio.duration) + "%";
-    });
-    qAudio.addEventListener("ended", function () { quizIcons(-1); });
-    quizRender();
+  var GAME_PICK = ["ai_negotiator", "genuine_new_number", "voice_clone", "human_negotiator"];   // Callers C, E, A, F
+  function gameRounds() {
+    var L = DATA.library, byId = {};
+    DATA.quiz.forEach(function (q) { byId[q.id] = q; });
+    var rounds = L ? L.rounds : [GAME_PICK];
+    return rounds.map(function (ids) {
+      return ids.map(function (id) {
+        var q = byId[id] ? Object.assign({}, byId[id], (L && L.quizExtra[id]) || {}) : L && L.clips[id] && Object.assign({}, L.clips[id]);
+        return q;
+      }).filter(Boolean).map(function (q, i) { q.letter = "ABCD"[i]; return q; });
+    }).filter(function (r) { return r.length; });
   }
-  function quizPrefetch() { DATA.quiz.forEach(function (q) { audioURL(q.file, function () {}); }); }
-  function quizIcons(playing) {
-    Array.prototype.forEach.call(document.querySelectorAll("[data-qplay]"), function (b) {
-      b.innerHTML = icon(+b.getAttribute("data-qplay") === playing ? "pause" : "play_arrow");
-    });
-  }
-  function quizStop() { qAudio.pause(); quizIcons(-1); }
-  function quizPlay(i) {
-    if (qCur === i && !qAudio.paused) { quizStop(); return; }
-    audio.pause();
-    audioURL(DATA.quiz[i].file, function (url) {
-      if (qCur !== i) {
-        if (qCur >= 0) $("qbar-" + qCur).style.width = "0";
-        qCur = i;
-        qAudio.src = url;
-      }
-      var p = qAudio.play();
-      if (p && p.catch) p.catch(function () { quizIcons(-1); });
-      quizIcons(i);
-    }, function () { $("q-score").textContent = "This clip's audio is missing from the Drive folder."; });
-  }
-  function quizRender() {
-    var Q = DATA.quiz, answered = 0, right = 0, shield = 0;
-    Q.forEach(function (q, i) {
-      if (q.shieldAI === q.ai) shield++;
-      var ans = QA[i], box = $("qr-" + i);
-      Array.prototype.forEach.call(document.querySelectorAll('[data-q="' + i + '"]'), function (b) {
-        var mine = ans && b.getAttribute("data-qa") === ans;
-        b.disabled = !!ans;
-        b.classList.toggle("pick-right", !!mine && (ans === "ai") === q.ai);
-        b.classList.toggle("pick-wrong", !!mine && (ans === "ai") !== q.ai);
+  function makeQuiz(cfg) {
+    var P = cfg.prefix, R = 0, A = {}, audioEl = new Audio(), cur = -1, rounds = cfg.rounds;
+    audioEl.preload = "auto";
+    function Q() { return rounds[R]; }
+    function render() {
+      var page = $("page-" + cfg.page);
+      page.innerHTML = hero(cfg.kicker, cfg.title, cfg.intro) + '<div class="wrap"><section class="section" id="' + P +
+        '-body"></section></div>';
+      page.addEventListener("click", function (e) {
+        var p = e.target.closest("[data-" + P + "play]");
+        if (p) { play(+p.getAttribute("data-" + P + "play")); return; }
+        var a = e.target.closest("[data-" + P + "a]");
+        if (a && !a.disabled) { A[R + ":" + a.getAttribute("data-" + P + "q")] = a.getAttribute("data-" + P + "a"); update(); return; }
+        var b = e.target.closest("button");
+        if (!b) return;
+        if (b.id === P + "-reset") { A = {}; R = 0; stop(); body(); }
+        else if (b.id === P + "-next" && R < rounds.length - 1) { R++; stop(); body(); $(P + "-body").scrollIntoView(); }
+        else if (b.id === P + "-prev" && R > 0) { R--; stop(); body(); $(P + "-body").scrollIntoView(); }
       });
-      if (!ans) { box.hidden = true; return; }
-      answered++;
-      var ok = (ans === "ai") === q.ai;
-      if (ok) right++;
-      var a = ACTION[q.action], simW = Math.max(0, Math.min(1, q.sim));
-      box.hidden = false;
-      box.innerHTML = '<div class="qverdict" style="color:' + (ok ? GOOD : CRITICAL) + '">' + (ok ? "Right: " : "Not quite: ") +
-        "it's " + esc(q.truth) + '.</div><div class="small">' + esc(q.source) + "</div>" +
-        '<div class="qsig"><div class="top"><span>Synthetic voice (Spectra-AASIST)</span><span>' + q.pText + " &middot; " +
-        (q.shieldAI ? "AI" : "human") + '</span></div><div class="track"><div style="width:' + (q.p * 100) + "%;background:" +
-        (q.shieldAI ? CRITICAL : GOOD) + '"></div></div></div><div class="qsig"><div class="top"><span>Voiceprint vs the ' +
-        "account holder (TitaNet)</span><span>" + q.simText + " &middot; " + (q.match ? "match" : "no match") + "</span></div>" +
-        '<div class="track"><div style="width:' + (simW * 100) + "%;background:" + (q.match ? INFO : MUTED) + '"></div></div></div>' +
-        '<p class="small" style="margin:10px 0 6px">' + esc(q.explain) + " Shield's decision on this call: " + badge(a[1] + " " +
-        q.decision, a[0]) + '</p><button class="linkish" data-call="' + q.id + '">Watch this call in the live demo &rarr;</button>';
-    });
-    $("q-score").textContent = answered < Q.length ? "Answered " + answered + " of " + Q.length + (answered ? " · " + right +
-      " right so far" : "") : "You: " + right + " of " + Q.length + " right · Shield's anti-spoofing model: " + shield + " of " +
-      Q.length + ". And for the human callers, Shield's voiceprint also tells the account holder from an impostor.";
+      audioEl.addEventListener("timeupdate", function () {
+        if (cur >= 0 && audioEl.duration && $(P + "bar-" + cur)) $(P + "bar-" + cur).style.width = (100 * audioEl.currentTime / audioEl.duration) + "%";
+      });
+      audioEl.addEventListener("ended", function () { icons(-1); });
+      body();
+    }
+    function body() {
+      cur = -1;
+      var multi = rounds.length > 1, h = [];
+      h.push('<div class="scorebar"><span id="' + P + '-score"></span><span>' + (multi && R > 0 ? '<button class="chipbtn" id="' + P +
+        '-prev">&larr; Round ' + R + "</button> " : "") + '<button class="chipbtn" id="' + P + '-reset">Start again</button></span></div>');
+      if (multi) h.push('<h2 style="margin:4px 0 14px">Round ' + (R + 1) + " of " + rounds.length + "</h2>");
+      h.push('<div class="grid ' + cfg.grid + '">' + Q().map(function (q, i) {
+        return '<div class="qcard"><div class="qhead"><button class="qplay" data-' + P + 'play="' + i + '" aria-label="Play caller ' +
+          q.letter + '">' + icon("play_arrow") + '</button><div style="flex:1;min-width:0"><div class="qtitle">Caller ' + q.letter +
+          '</div><div class="qbar"><div id="' + P + 'bar-' + i + '"></div></div><div class="small">' + q.seconds.toFixed(1) +
+          ' s of caller audio</div></div></div><div class="small" style="font-weight:650;color:var(--ink)">Human or AI-generated?' +
+          '</div><div class="qanswers"><button data-' + P + 'a="human" data-' + P + 'q="' + i + '">Human</button><button data-' + P +
+          'a="ai" data-' + P + 'q="' + i + '">AI-generated</button></div><div id="' + P + 'r-' + i + '" hidden></div></div>';
+      }).join("") + "</div>");
+      if (multi) h.push('<div id="' + P + '-round"></div>');
+      h.push('<p class="small" style="margin-top:16px">' + cfg.note + "</p>");
+      $(P + "-body").innerHTML = h.join("");
+      update();
+    }
+    function prefetch() { Q().forEach(function (q) { audioURL(q.file, function () {}); }); }
+    function icons(playing) {
+      Array.prototype.forEach.call(document.querySelectorAll("[data-" + P + "play]"), function (b) {
+        b.innerHTML = icon(+b.getAttribute("data-" + P + "play") === playing ? "pause" : "play_arrow");
+      });
+    }
+    function stop() { audioEl.pause(); icons(-1); }
+    function play(i) {
+      if (cur === i && !audioEl.paused) { stop(); return; }
+      audio.pause();
+      var file = Q()[i].file;
+      audioURL(file, function (url) {
+        if (cur !== i || audioEl.src !== url) {
+          if (cur >= 0 && $(P + "bar-" + cur)) $(P + "bar-" + cur).style.width = "0";
+          cur = i;
+          audioEl.src = url;
+        }
+        var p = audioEl.play();
+        if (p && p.catch) p.catch(function () { icons(-1); });
+        icons(i);
+      }, function () { $(P + "-score").textContent = "This clip's audio is missing from the Drive folder."; });
+    }
+    function bar(label, value, text, width, color) {
+      return '<div class="qsig"><div class="top"><span>' + label + "</span><span>" + text + '</span></div><div class="track">' +
+        '<div style="width:' + (Math.max(0, Math.min(1, width)) * 100) + "%;background:" + color + '"></div></div></div>';
+    }
+    function reveal(q, ok) {
+      var a = ACTION[q.action], h = [];
+      h.push('<div class="qverdict" style="color:' + (ok ? GOOD : CRITICAL) + '">' + (ok ? "Right: " : "Not quite: ") + "it's " +
+        esc(q.truth) + ".</div>");
+      if (cfg.extra && q.maker) {
+        h.push('<div style="margin:6px 0 2px"><span class="who-tag" style="background:' + (q.ai ? CRITICAL : GOOD) + '">' +
+          (q.ai ? "Made with " : "") + esc(q.maker) + "</span>" + (q.makerWhat ? ' <span class="small">' + esc(q.makerWhat) +
+          "</span>" : "") + "</div>");
+      }
+      h.push('<div class="small">' + esc(q.source) + "</div>");
+      h.push(bar(cfg.extra ? "Shield today (Spectra-AASIST)" : "Synthetic voice (Spectra-AASIST)", q.p,
+        q.pText + " &middot; " + (q.shieldAI ? "AI" : "human"), q.p, q.shieldAI ? CRITICAL : GOOD));
+      if (cfg.extra && q.ensText) {
+        h.push(bar("In testing: Spectra-AASIST + AASIST3", q.ensSpoof, q.ensText + " &middot; " + (q.ensAI ? "AI" : "human"),
+          q.ensSpoof, q.ensAI ? CRITICAL : GOOD));
+      }
+      if (typeof q.sim === "number") {
+        h.push(bar("Voiceprint vs " + (q.holder ? esc(q.holder) + "'s voice on file" : "the account holder") + " (TitaNet)", q.sim,
+          q.simText + " &middot; " + (q.match ? "match" : "no match"), q.sim, q.match ? INFO : MUTED));
+      }
+      var ens = cfg.extra && q.ensText && q.decision ? " Upgraded ensemble in testing: " + (q.ensAI ? "AI" : "human") + " (" +
+        q.ensText + ")." : "";
+      h.push('<p class="small" style="margin:10px 0 6px">' + esc(q.explain + ens) + (a ? " Shield's decision on this call: " +
+        badge(a[1] + " " + q.decision, a[0]) : "") + "</p>");
+      if (q.decision) h.push('<button class="linkish" data-call="' + q.id + '">Watch this call in the live demo &rarr;</button>');
+      else if (q.call && DATA.calls.some(function (c) { return c.id === q.call; })) h.push('<button class="linkish" data-call="' + q.call + '">Watch a call like this ' +
+        "in the live demo &rarr;</button>");
+      return h.join("");
+    }
+    function tally(items, round) {
+      var t = { n: 0, you: 0, today: 0, ens: 0 };
+      items.forEach(function (q, i) {
+        var ans = A[round + ":" + i];
+        if (!ans) return;
+        t.n++;
+        if ((ans === "ai") === q.ai) t.you++;
+        if (q.shieldAI === q.ai) t.today++;
+        if (q.ensAI === q.ai) t.ens++;
+      });
+      return t;
+    }
+    function update() {
+      var items = Q(), answered = 0, right = 0, shield = 0;
+      items.forEach(function (q, i) {
+        if (q.shieldAI === q.ai) shield++;
+        var ans = A[R + ":" + i], box = $(P + "r-" + i);
+        Array.prototype.forEach.call(document.querySelectorAll("[data-" + P + 'q="' + i + '"]'), function (b) {
+          var mine = ans && b.getAttribute("data-" + P + "a") === ans;
+          b.disabled = !!ans;
+          b.classList.toggle("pick-right", !!mine && (ans === "ai") === q.ai);
+          b.classList.toggle("pick-wrong", !!mine && (ans === "ai") !== q.ai);
+        });
+        if (!ans) { box.hidden = true; return; }
+        answered++;
+        var ok = (ans === "ai") === q.ai;
+        if (ok) right++;
+        box.hidden = false;
+        box.innerHTML = reveal(q, ok);
+      });
+      if (rounds.length === 1) {
+        $(P + "-score").textContent = answered < items.length ? "Answered " + answered + " of " + items.length + (answered ? " · " +
+          right + " right so far" : "") : "You: " + right + " of " + items.length + " right · Shield's anti-spoofing model: " + shield +
+          " of " + items.length + ". And for the human callers, Shield's voiceprint also tells the account holder from an impostor.";
+        return;
+      }
+      var all = { n: 0, you: 0, today: 0, ens: 0 };
+      rounds.forEach(function (r, ri) { var t = tally(r, ri); all.n += t.n; all.you += t.you; all.today += t.today; all.ens += t.ens; });
+      $(P + "-score").textContent = "Round " + (R + 1) + " of " + rounds.length + " · answered " + answered + " of " + items.length +
+        (all.n ? " · you so far: " + all.you + " of " + all.n + " right" : "");
+      var box = $(P + "-round");
+      if (answered < items.length) { box.innerHTML = ""; return; }
+      var t = tally(items, R), last = R === rounds.length - 1;
+      box.innerHTML = '<div class="band" style="flex-direction:column;align-items:flex-start;margin-top:18px"><div class="tagline">' +
+        (last ? "Final score" : "Round " + (R + 1)) + ": you " + (last ? all.you + " of " + all.n : t.you + " of " + t.n) +
+        ". <span>Shield today " + (last ? all.today + " of " + all.n : t.today + " of " + t.n) + " · upgraded ensemble " +
+        (last ? all.ens + " of " + all.n : t.ens + " of " + t.n) + ".</span></div>" +
+        '<div style="color:#d6d4ce;max-width:900px">Different AI voices fool different checks. Shield layers the deepfake ' +
+        "detector, the voiceprint and the account checks, and it never relies on one signal.</div>" +
+        '<div class="cta" style="margin-top:8px">' + (last ? '<button class="bigbtn primary" id="' + P + '-reset">' + icon("replay") +
+        " Play again</button>" : '<button class="bigbtn primary" id="' + P + '-next">Next round &rarr;</button>') + "</div></div>";
+    }
+    return { render: render, stop: stop, prefetch: prefetch };
   }
+  var EARS = makeQuiz({ page: "ears", prefix: "q", grid: "g3", rounds: [DATA.quiz], kicker: "Test your ears",
+    title: "Agents can't hear the difference. <span>Can you?</span>",
+    intro: DATA.quiz.length + " callers from our demo calls. Listen to each one and decide: a real human, or an AI-generated " +
+      "voice? After each answer you see what Shield's two models heard on exactly the audio you just played.",
+    note: "Live scoring of your own voice runs in the Python prototype (\"Try your voice\"). Here the scores are the ones " +
+      "NVIDIA TitaNet-Large and Spectra-AASIST produced on these clips; the voiceprint is compared with the account holder " +
+      "each caller claims to be." });
+  var GAMEQ = makeQuiz({ page: "game", prefix: "k", grid: "g2", rounds: gameRounds(), extra: true, kicker: "Game",
+    title: "Four callers. <span>Human or AI?</span>",
+    intro: "Four callers at a time phoned our Customer Care line: real people, and voices made with ElevenLabs, ChatGPT, " +
+      "Gemini, Grok, Qwen and open-source tools. Listen to each one and decide: a real human, or an AI-generated voice? " +
+      "Each answer shows which AI made the voice and what Shield's models heard on exactly that audio.",
+    note: "Scores are the ones Spectra-AASIST, Spectra-AASIST3 and NVIDIA TitaNet-Large produced on exactly these clips, as " +
+      "recorded (not through a phone line). \"Shield today\" is the detector in the product. \"In testing\" is our upgraded " +
+      "ensemble (Spectra-AASIST + AASIST3, worst 4-second window, threshold 0): at this setting it also flags about 1 in 6 " +
+      "real callers on phone audio, so it isn't in the product yet. The voiceprint is shown where we have another recording " +
+      "of the person the caller claims to be." });
+
 
   // =========================================================================================================
   // Live demo: the co-pilot replay
@@ -1107,7 +1229,7 @@
   function startClock(t) {
     if ($("hear").checked && audioOK) {
       S.clock = { mode: "audio" };
-      qAudio.pause();
+      EARS.stop(); GAMEQ.stop();
       audio.currentTime = t;
       var p = audio.play();
       if (p && p.catch) p.catch(function () { S.clock = { mode: "sim", t0: performance.now() - t * 1000 }; });
@@ -1362,13 +1484,14 @@
   $("logo").innerHTML = DATA.icons.shield;
   $("nav-play").innerHTML = DATA.icons.play_arrow;
   if (BUILD) $("foot-version").textContent = "Site version " + BUILD + "." +
-    (DATA.game && DATA.game.provisional ? " Preview: Pavithra's call uses stand-in recordings." : "");
+    (DATA.game && DATA.game.provisional ? " Preview: the team call uses stand-in recordings." : "");
   if (teamReady()) $("foot-team").textContent = "Built by " + joinNames(TEAM.map(function (m) { return m[0]; })) + ".";
   renderAbout();
   renderVision();
   renderValue();
   renderEvidence();
-  renderEars();
+  EARS.render();
+  GAMEQ.render();
   renderSame();
   selectCall(0);
   if (GS) {

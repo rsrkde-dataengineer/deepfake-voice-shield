@@ -190,7 +190,7 @@ def table_html(title: str, header: list[str], rows: list[list[str]], widths: lis
 
 
 ACTION_COLOR = {"PROCEED": "#2E7D32", "VERIFY": "#B26A00", "ESCALATE": RED, "CONSENT": "#1A73E8",
-                "STANDARD": "#5F6368"}
+                "STANDARD": "#5F6368", "CHECKING": "#0E7490"}
 
 
 def decision_rows() -> list[list[str]]:
@@ -203,67 +203,107 @@ def decision_rows() -> list[list[str]]:
         "WEAK_MATCH": f"spoof &lt; {P.UNSURE_AT:.0%} and voiceprint {P.NOT_HOLDER_AT:.2f}-{P.MATCH_AT:.2f}",
         "NOT_HOLDER": f"spoof &lt; {P.UNSURE_AT:.0%} and voiceprint &#8804; {P.NOT_HOLDER_AT:.2f}",
         "NO_VOICEPRINT": f"spoof &lt; {P.UNSURE_AT:.0%}, no voiceprint on file",
+        "TOO_SHORT": f"less than {P.MIN_SPEECH_SECONDS:.0f} s of speech",
+        "CHECKING": "the agent check has not heard the caller yet",
         "NOT_SCREENED": "IVR option not in the pilot",
     }
     rows = []
     for k, (action, label, nxt, _) in P.OUTCOMES.items():
-        rows.append([when[k], f'<b><font color="{ACTION_COLOR[action]}">{action}</font></b>', esc(label), esc(nxt)])
+        mark = " <b>*</b>" if k in P.NOT_SURE else ""
+        rows.append([when[k] + mark, f'<b><font color="{ACTION_COLOR[action]}">{action}</font></b>', esc(label),
+                     esc(nxt)])
     return rows
 
 
 # ---- page 1: the flow (HLD) ----------------------------------------------------------------------------------------
 def page_flow() -> Page:
-    p = Page("flow", "1 Flow (HLD)", 1700, 1060)
-    p.banner("Deepfake Voice Shield, phase 1: three agents behind the IVR",
-             "The IVR collects a 15-second voice sample. The orchestrator runs the Synthetic Voice Agent first; only "
-             "when the voice is not clearly AI does it ask the Similarity Agent whose voice it is.")
-    caller = p.box("<b>Caller</b><br>" + small("customer, AI bot, voice clone or human impostor"), 330, 100, 300, 56,
-                   style("threat"))
-    menu = "<br>".join(f"{o} &#183; {esc(n)}" for o, (n, _) in ivr.MENU.items())
-    ivrb = p.box("<b>IVR</b><br>" + small(menu, "#333333", 11) + "<br>" + small(
-        "Pilot: Shield screens option 7 (save desk)", RED, 11), 330, 186, 300, 112, style("ext", 12))
-    api = p.box("<b>IVR API integration layer</b> " + small("POST /ivr/screen") + "<br>" + small(
-        '"Please repeat: <i>silver maple eighteen</i>" + reason for calling &#8594; ~15 s voice sample, caller ID, '
-        "account", "#333333", 11), 330, 330, 300, 78, style("rules", 12))
-    orch = p.box("<b>Orchestrator</b><br>" + small("rules, not an LLM: picks the next agent", "#DDDDDD", 11), 355, 452,
-                 250, 62, style("orch", 14))
+    P = policy
+    p = Page("flow", "1 Flow (HLD)", 2000, 1100)
+    p.banner("Deepfake Voice Shield, phase 1: catch the deepfake where Shield can hear it",
+             "Voice IVR: check the voice in the IVR. Keypad IVR: check the first 15 seconds with the care agent. "
+             "IVR not sure: check in both. Same three agents, same rules, two places.")
+    p.box("1 &#183; IN THE IVR", 290, 100, 440, 600, group_style(stroke="#0E7490", fill="#F5FBFC", size=13,
+                                                                  font="#0E7490"))
+    p.box("2 &#183; WITH THE CARE AGENT (first 15 s of the call)", 760, 100, 440, 600,
+          group_style(stroke="#E08A00", fill="#FFFBF5", size=13, font="#B26A00"))
+    caller = p.box("<b>Caller</b><br>" + small("customer, AI bot, voice clone or human impostor") + "<br>" +
+                   small("calls, picks option 7 (save desk)", "#333333", 11), 30, 330, 220, 100, style("threat"))
+    voice = p.box("<b>Voice IVR</b> " + small("the caller speaks") + "<br>" + small(
+        '"Please repeat: <i>silver maple eighteen</i>" + reason for calling &#8594; ~15 s answer', "#333333", 11),
+        310, 145, 400, 72, style("ext", 12))
+    ivr_check = p.box("<b>IVR check</b> " + small("POST /ivr/screen", "#DDDDDD") + "<br>" + small(
+        "Orchestrator &#8594; Synthetic Voice Agent &#8594; Similarity Agent &#8594; Recommendation Agent, on the "
+        "caller's answer", "#DDDDDD", 11), 310, 262, 400, 92, style("orch", 13))
+    contain_ivr = p.box(f'<b><font color="{RED}">Contained in the IVR</font></b><br>' + small(
+        "no self-service; the IVR routes the call to the fraud desk with the card. Never hung up.", "#333333", 11),
+        310, 420, 250, 100, style("threat", 12))
+    keypad = p.box("<b>Keypad IVR</b> " + small("touch-tone only") + "<br>" + small(
+        "the caller only presses keys: no voice to check in the IVR", "#333333", 11), 310, 590, 400, 72,
+        style("ext", 12))
+    desk = p.box("<b>Care agent</b><br>" + small("card + trust token: PROCEED &#183; VERIFY &#183; CONSENT. A "
+                                                 "verified caller is not asked again, also after a transfer"),
+                 780, 145, 400, 90, style("human", 13))
+    agent_check = p.box("<b>Agent check</b> " + small("POST /call/screen", "#DDDDDD") + "<br>" + small(
+        "the same agents on the first 15 s of the caller's speech with the agent (plus the IVR answer, if any); the "
+        "card says CHECKING until then", "#DDDDDD", 11), 780, 370, 400, 104, style("orch", 13))
+    contain_call = p.box(f'<b><font color="{RED}">Contained during the agent call</font></b><br>' + small(
+        "the card turns red: no credits or changes; the agent transfers the call to the fraud desk. Never hung up.",
+        "#333333", 11), 780, 572, 400, 90, style("threat", 12))
+    p.edge(caller, voice, "speaks", exit=(0.5, 0), entry=(0, 0.5), pts=[(140, 181)])
+    p.edge(caller, keypad, "presses keys", exit=(0.5, 1), entry=(0, 0.5), pts=[(140, 626)])
+    p.edge(voice, ivr_check, "~15 s answer")
+    p.edge(ivr_check, contain_ivr, f"AI voice (spoof &#8805; {P.AI_VOICE_AT:.0%})", st=RED_EDGE, exit=(0.3, 1),
+           entry=(0.5, 0), pts=[(430, 395), (435, 395)], lpos=-0.2)
+    p.edge(ivr_check, desk, "A &#183; sure", st=GREEN_EDGE, exit=(1, 0.2), entry=(0, 0.75),
+           pts=[(745, 280), (745, 212)], lpos=-0.1)
+    p.edge(ivr_check, agent_check, "", st=EDGE.replace("strokeColor=#555555;", "strokeColor=#E08A00;"),
+           exit=(1, 0.8), entry=(0, 0.3), pts=[(745, 336), (745, 401)])
+    p.edge(keypad, agent_check, "", exit=(1, 0.5), entry=(0, 0.75), pts=[(745, 626), (745, 448)])
+    p.text("<b>C &#183; not sure:</b> listen longer", 786, 334, 180, 26, size=12, color="#B26A00")
+    p.text("<b>B &#183; no voice</b> in the IVR", 786, 480, 180, 26, size=12, color="#333333")
+    p.edge(agent_check, desk, "human voice", st=GREEN_EDGE, exit=(0.5, 0), entry=(0.5, 1))
+    p.edge(agent_check, contain_call, f"AI voice (spoof &#8805; {P.AI_VOICE_AT:.0%})", st=RED_EDGE, exit=(0.5, 1),
+           entry=(0.5, 0))
+    p.text(small(f"Not sure = less than {P.MIN_SPEECH_SECONDS:.0f} s of speech, spoof {P.UNSURE_AT:.0%}-"
+                 f"{P.AI_VOICE_AT:.0%}, or a weak voiceprint ({P.NOT_HOLDER_AT:.2f}-{P.MATCH_AT:.2f})", "#B26A00",
+                 11), 575, 520, 150, 70)
+    # inside every check: the same agents
+    p.box("Inside every check: the same agents and the same rules", 30, 730, 1170, 170, group_style(size=12))
+    orch = p.box("<b>Orchestrator</b><br>" + small("rules, not an LLM: where to listen, which agent next",
+                                                   "#DDDDDD", 11), 50, 770, 240, 100, style("orch", 13))
     syn = p.box("<b>Synthetic Voice Agent</b><br>" + small("Spectra-AASIST (ML)") + "<br>" + small(
-        "Is this a real human voice?<br>spoof probability 0-100 %", "#333333", 11) + "<br>" + small(
-        "AASIST3 ensemble: shadow only until approved", "#7B3FB5", 10), 40, 560, 270, 118, style("ml", 13))
+        "Is this a real human voice? Always first", "#333333", 11) + "<br>" + small(
+        "AASIST3 ensemble: shadow only", "#7B3FB5", 10), 330, 770, 250, 100, style("ml", 13))
     sim = p.box("<b>Similarity Agent</b><br>" + small("NVIDIA TitaNet-Large (ML)") + "<br>" + small(
-        "Is it the account holder?<br>cosine vs the enrolled voiceprint", "#333333", 11), 650, 560, 270, 118,
+        "Is it the account holder? Only if the voice is not clearly AI", "#333333", 11), 620, 770, 250, 100,
         style("ml", 13))
-    rec = p.box("<b>Recommendation Agent</b><br>" + small(
-        "rules choose the next step (decision table) &#183; optional LLM writes the story, checked, template "
-        "fallback", "#333333", 11) + "<br>" + small("story &#183; spoof results &#183; next step &#183; trust token",
-                                                    "#7B3FB5", 11), 330, 740, 300, 96, style("llm", 13))
-    desk = p.box("<b>Care agent</b><br>" + small("handoff card on screen; the trust token travels with any transfer, "
-                                                 "so a verified caller is not asked again"), 330, 880, 300, 72,
-                 style("human"))
-    p.edge(caller, ivrb, "calls, presses 7")
-    p.edge(ivrb, api, "option + audio")
-    p.edge(api, orch, "sample")
-    p.edge(orch, syn, "1. always first", exit=(0, 0.5), entry=(0.5, 0), pts=[(175, 483)])
-    p.edge(syn, orch, f"spoof &lt; {policy.AI_VOICE_AT:.0%}: not clearly AI", exit=(1, 0.3), entry=(0.25, 1),
-           pts=[(417, 595)], lpos=-0.2)
-    p.edge(orch, sim, "2. only if not clearly AI", exit=(1, 0.5), entry=(0.5, 0), pts=[(785, 483)])
-    p.edge(syn, rec, f"spoof &#8805; {policy.AI_VOICE_AT:.0%}: AI voice<br>(similarity skipped)", st=RED_EDGE,
-           exit=(0.5, 1), entry=(0, 0.5), pts=[(175, 788)], lpos=-0.3)
-    p.edge(sim, rec, "voiceprint score", exit=(0.5, 1), entry=(1, 0.5), pts=[(785, 788)], lpos=-0.3)
-    p.edge(rec, desk, "handoff")
-    # decision table
-    p.box(table_html("Decision table (shield/policy.py): rules decide, the LLM never does",
+    rec = p.box("<b>Recommendation Agent</b><br>" + small("decision table + optional LLM story (checked)",
+                                                          "#333333", 11) + "<br>" + small(
+        "card &#183; next step &#183; trust token", "#7B3FB5", 11), 910, 770, 270, 100, style("llm", 13))
+    p.edge(orch, syn, "1")
+    p.edge(syn, sim, "2")
+    p.edge(sim, rec, "3")
+    # right: the three paths, the decision table, why
+    p.box("<b>Where Shield listens</b><br>"
+          "<b>A &#183; Voice IVR, sure:</b> decided in the IVR. An AI voice is contained there; a verified caller "
+          "reaches the agent with a trust token.<br>"
+          "<b>B &#183; Keypad IVR:</b> no voice in the IVR, so Shield checks the first 15 s with the care agent. An "
+          "AI voice is contained during the call.<br>"
+          "<b>C &#183; Voice IVR, not sure:</b> listen longer. The agent check scores the IVR answer plus the first "
+          "15 s with the agent, and decides.",
+          1230, 100, 740, 150, style("rules", 13, "align=left;verticalAlign=top;spacingLeft=12;spacingTop=8;"))
+    p.box(table_html("Decision table (shield/policy.py): rules decide, the LLM never does. * = not sure in the IVR: "
+                     "listen longer with the agent",
                      ["When", "Action", "Outcome", "Next step for the care agent"], decision_rows(),
-                     ["24%", "10%", "22%", "44%"]),
-          960, 100, 710, 440, style("ext", 11, "fillColor=#FFFFFF;align=left;verticalAlign=top;spacing=10;arcSize=2;"))
-    p.box("<b>Why synthetic first?</b> A voice clone matches the voiceprint (our clone: TitaNet 0.79, and 97 % of "
-          "clones in our test fooled it). A voiceprint pass alone would let it in. So a caller is verified only "
-          "when the voice is <b>not synthetic</b> AND <b>matches</b>.<br><b>Why similarity for human voices?</b> "
-          "Impostors and bill negotiators are real people (spoof 1-3 %): only the voiceprint catches them "
-          "(score &#8804; 0.01).<br><b>Never hang up:</b> Shield recommends; the care agent acts.",
-          960, 570, 710, 112, style("rules", 12, "align=left;verticalAlign=top;spacingLeft=12;spacingTop=8;"))
-    p.principle(990)
-    p.legend(960, 712, ["orch", "ml", "llm", "rules", "human", "threat"], cols=2, extra_edges=False)
+                     ["24%", "11%", "22%", "43%"]),
+          1230, 270, 740, 545, style("ext", 11, "fillColor=#FFFFFF;align=left;verticalAlign=top;spacing=10;arcSize=2;"))
+    p.box("<b>Why synthetic first?</b> A voice clone matches the voiceprint (our clone: 0.79; 97 % of clones in our "
+          "test did), so a voiceprint pass alone would let it in. <b>Why similarity for human voices?</b> Impostors "
+          "and bill negotiators are real people (spoof 1-3 %): only the voiceprint catches them. "
+          "<b>Never hang up:</b> Shield recommends; people act.",
+          1230, 835, 740, 100, style("rules", 12, "align=left;verticalAlign=top;spacingLeft=12;spacingTop=8;"))
+    p.legend(30, 925, ["orch", "ml", "llm", "ext", "human", "threat"], cols=3, extra_edges=False)
+    p.principle(1045)
     return p
 
 
@@ -271,12 +311,14 @@ def page_flow() -> Page:
 def page_lld() -> Page:
     p = Page("lld", "2 LangGraph (LLD)", 1700, 980)
     p.banner("Low-level design: the LangGraph graph as built (agentic/shield)",
-             "Hub and spoke: every agent returns to the orchestrator, which routes on the shared state. "
-             "Every node is a LangSmith span.")
+             "Hub and spoke: every agent returns to the orchestrator, which routes on the shared state, including "
+             "where to listen (IVR or agent call). Every node is a LangSmith span.")
     start = p.box("START", 60, 130, 90, 40, "ellipse;whiteSpace=wrap;html=1;fillColor=#141414;fontColor=#FFFFFF;"
                   "strokeColor=none;fontStyle=1;" + FONT)
     intake = p.box("<b>ivr_intake</b><br>" + small("agents/orchestrator.py") + "<br>" + small(
-        "option, screened?, 15 s sample,<br>transcript, account"), 200, 110, 230, 80, style("rules", 13))
+        "option, screened?, IVR type,<br>the IVR answer (voice IVR)"), 200, 110, 230, 80, style("rules", 13))
+    agent_in = p.box("<b>agent_intake</b><br>" + small("agents/orchestrator.py") + "<br>" + small(
+        "first 15 s with the care agent<br>(+ the IVR answer)"), 880, 110, 250, 80, style("rules", 13))
     orch = p.box("<b>orchestrator</b><br>" + small("agents/orchestrator.py", "#DDDDDD") + "<br>" + small(
         "sets state.next", "#DDDDDD"), 520, 250, 230, 80, style("orch", 13))
     syn = p.box("<b>synthetic</b><br>" + small("agents/voice.py") + "<br>" + small(
@@ -289,27 +331,32 @@ def page_lld() -> Page:
                 "strokeColor=none;fontStyle=1;" + FONT)
     p.edge(start, intake)
     p.edge(intake, orch, exit=(1, 0.5), entry=(0.5, 0), pts=[(635, 150)])
+    p.edge(orch, agent_in, "next = agent_intake<br>(keypad IVR, or not sure in the IVR)", exit=(0.75, 0),
+           entry=(0, 0.75), pts=[(692, 170)], lpos=0.4, loff=(-40, -22))
+    p.edge(agent_in, orch, "", st=DASHED, exit=(0.25, 1), entry=(1, 0.2), pts=[(942, 266)])
     p.edge(orch, syn, "next = synthetic<br>(no spoof score yet)", exit=(0, 0.5), entry=(0.5, 0), pts=[(260, 290)])
     p.edge(syn, orch, "", st=DASHED, exit=(0.75, 0), entry=(0.25, 1), pts=[(320, 375), (577, 375)])
     p.edge(orch, sim, f"next = similarity<br>(spoof &lt; {policy.AI_VOICE_AT:.0%}, or "
                       "SHIELD_ALWAYS_SIMILARITY=1)", exit=(1, 0.5), entry=(0.5, 0), pts=[(1010, 290)])
     p.edge(sim, orch, "", st=DASHED, exit=(0.25, 0), entry=(0.75, 1), pts=[(950, 375), (692, 375)])
-    p.edge(orch, rec, "next = recommendation<br>(AI voice, all evidence in,<br>or option not screened)",
+    p.edge(orch, rec, "next = recommendation<br>(a sure check, the agent check done,<br>CHECKING, or not screened)",
            exit=(0.5, 1), entry=(0.5, 0), lpos=0.3)
     p.edge(rec, end)
     p.text(small("dashed = back to the orchestrator", "#555555", 11), 140, 520, 300, 20)
-    st_rows = [["call_id / request", "input: a demo call to replay, or a live IVR request (account, option, WAV)"],
-               ["ivr", "option, option_name, screened, sample_seconds, transcript, ani, live"],
+    st_rows = [["call_id / request", "input: a demo call, or a live request (account, option, IVR type, WAVs)"],
+               ["ivr_type / ivr_seconds / upto", "demo: voice or keypad, length of the IVR answer; stop after the IVR?"],
+               ["ivr", "option, option_name, screened, ivr_type, transcript, ani, live"],
                ["account", "fictional account (accounts.json): name, voiceprint path, phone on file"],
-               ["synthetic", "spoof_probability, verdict, model"],
-               ["similarity", "voice_similarity (or None), verdict, model"],
+               ["check", "the check in progress: where (ivr / agent), seconds of speech, transcript"],
+               ["synthetic / similarity", "this check's spoof probability / voiceprint score, verdicts"],
+               ["checks", "append-only: each finished check (where, scores, outcome)"],
                ["next", "the orchestrator's routing decision"],
-               ["decision", "outcome, action, label, next_step, verified, evidence (policy.decide)"],
+               ["decision", "outcome, action, next_step, verified, where, path (A/B/C), route, evidence"],
                ["recommendation", "story, story_source (LLM checked / template), card, trust_token"],
                ["trace", "append-only list: one line per step (terminal, UI, LangSmith)"]]
     p.box(table_html("Shared state (shield/state.py)", ["Field", "Contents"],
                      [[f"<b>{a}</b>", esc(b)] for a, b in st_rows], ["28%", "72%"]),
-          1180, 100, 490, 340, style("ext", 11, "fillColor=#FFFFFF;align=left;verticalAlign=top;spacing=10;arcSize=2;"))
+          1180, 100, 490, 400, style("ext", 11, "fillColor=#FFFFFF;align=left;verticalAlign=top;spacing=10;arcSize=2;"))
     guards = [["LLM never decides", "action and next step come from policy.decide(); the LLM only writes the story"],
               ["Story check", "must contain the action word; no 'verified' unless PROCEED; no 'hang up'; "
                               "&#8804; 700 chars; else template"],
@@ -317,10 +364,10 @@ def page_lld() -> Page:
               ["Models", "thresholds calibrated on held-out LibriSpeech over a G.711 phone line"],
               ["AASIST3 ensemble", "shadow only: in-sample result, missed 3 fakes the champion caught"]]
     p.box(table_html("Guardrails", ["Rule", "How"], [[f"<b>{a}</b>", b] for a, b in guards], ["30%", "70%"]),
-          1180, 470, 490, 250, style("ext", 11, "fillColor=#FFFFFF;align=left;verticalAlign=top;spacing=10;arcSize=2;"))
-    files = [["shield/api.py", "FastAPI: POST /ivr/screen, GET /health"],
+          1180, 520, 490, 250, style("ext", 11, "fillColor=#FFFFFF;align=left;verticalAlign=top;spacing=10;arcSize=2;"))
+    files = [["shield/api.py", "FastAPI: POST /ivr/screen, POST /call/screen"],
              ["shield/graph.py", "the graph + screen()"], ["shield/policy.py", "thresholds + decision table"],
-             ["shield/ivr.py", "menu, screened options, sample window"],
+             ["shield/ivr.py", "menu, IVR types, sample windows"],
              ["shield/models.py", "stored or live model scores"],
              ["shield/run.py · ui/app.py", "terminal and browser views"]]
     p.box(table_html("Code map (agentic/)", ["File", "Role"], [[f"<b>{a}</b>", b] for a, b in files], ["42%", "58%"]),
@@ -335,10 +382,10 @@ def page_gke() -> Page:
              "Small footprint for phase 1: one CPU pool for the API and agents, one L4 GPU pool for the two models. "
              "Private connectivity, data inside a VPC Service Controls perimeter.")
     p.box("Contact centre (on-premises)", 30, 104, 240, 470, group_style(size=12))
-    ivrb = p.box("<b>IVR platform</b><br>" + small("option 7, phrase repeat, 15 s sample"), 44, 150, 212, 60,
-                 style("ext"))
-    cti = p.box("<b>Contact-centre platform</b><br>" + small("CTI, transfers carry the trust token"), 44, 240, 212, 60,
-                style("ext"))
+    ivrb = p.box("<b>IVR platform</b><br>" + small("option 7; voice IVR: ~15 s answer; keypad: no audio"), 44, 150,
+                 212, 60, style("ext"))
+    cti = p.box("<b>Contact-centre platform</b><br>" + small("audio fork: first 15 s with the agent; transfers carry "
+                                                             "the trust token"), 44, 240, 212, 66, style("ext"))
     desk = p.box("<b>Care agent desktop</b><br>" + small("handoff card"), 44, 330, 212, 56, style("ext"))
     push = p.box("<b>Customer app push</b><br>" + small("VERIFY / CONSENT confirmations"), 44, 420, 212, 56,
                  style("ext"))
@@ -354,7 +401,7 @@ def page_gke() -> Page:
           172, 700, 420, group_style(stroke="#1A73E8", fill="#F8FBFF", dashed=False, size=12))
     p.box("", 1126, 176, 36, 32, gcp_icon("container_engine"))
     api = p.box('<b>shield-api</b><br>' + small("pool: cpu (n2-standard-4)", "#5F6368") + '<br><span style="font-size:'
-                '11px;font-weight:normal">FastAPI /ivr/screen<br>LangGraph: orchestrator +<br>3 agents (stateless)<br>'
+                '11px;font-weight:normal">FastAPI /ivr/screen,<br>/call/screen; LangGraph:<br>orchestrator + 3 agents<br>'
                 'HPA on requests/s</span>', 490, 220, 200, 160,
                 group_style(stroke="#5F6368", fill="#FFFFFF", dashed=False, size=12).replace(
                     "spacingLeft=10;", "spacingLeft=34;spacingTop=8;"))
@@ -376,7 +423,7 @@ def page_gke() -> Page:
         x = 490 + i * 220
         p.box(f"<b>{name}</b><br>" + small(mach), x, 428, 200, 70, style("work", 11, "spacingTop=18;"))
         p.box("", x + 86, 432, 28, 24, gcp_icon(icon))
-    p.text(small("A 15 s sample is scored once per screened call, so one L4 serves thousands of calls an hour. "
+    p.text(small("One or two 15 s samples are scored per screened call, so one L4 serves thousands of calls an hour. "
                  "No public endpoints; only signed images run.", "#555555", 11), 490, 510, 660, 40)
 
     def svc_group(title, x, y, w, items):
@@ -409,7 +456,9 @@ def page_gke() -> Page:
     p.edge(api, mdl, "gRPC", exit=(1, 0.3), entry=(0, 0.3))
     p.edge(api, llm, "story (optional)", st=DASHED, exit=(0.5, 0), entry=(0.5, 0), pts=[(590, 200), (1055, 200)],
            lpos=0.3)
-    p.edge(api, cti, "decision + trust token", exit=(0, 0.6), entry=(1, 0.5), pts=[(450, 316), (450, 270)], lpos=0.5)
+    p.edge(api, cti, "decision + trust token", exit=(0, 0.6), entry=(1, 0.5), pts=[(450, 316), (450, 273)], lpos=0.5)
+    p.edge(cti, ilb, "POST /call/screen", exit=(1, 0.2), entry=(0, 0.85), pts=[(375, 253), (375, 257)], lpos=-0.5,
+           loff=(0, -10))
     p.edge(cti, desk, "card", exit=(0.5, 1), entry=(0.5, 0))
     p.edge(api, push, "push request", st=DASHED, exit=(0, 0.9), entry=(1, 0.5), pts=[(440, 364), (440, 448)],
            lpos=0.5)

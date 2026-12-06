@@ -1,13 +1,23 @@
-"""The IVR integration layer: the menu, which options are screened, and the 15-second voice sample.
+"""The IVR integration layer: the menu, which options are screened, the IVR type and the voice samples.
 
-In production the IVR platform calls POST /ivr/screen (shield/api.py) after the caller picks an option and repeats a
-phrase. Here the seven demo calls are replayed: the sample is cut from each call's real caller audio.
+Shield listens wherever it can hear the caller:
+  * Voice IVR (the caller speaks to the IVR): the IVR check runs on the caller's answer (~15 s).
+  * Keypad IVR (touch-tone only, no voice): the agent check runs on the first 15 s of the caller's speech with the
+    care agent.
+  * Voice IVR, but the IVR check is not sure: the agent check runs too, on everything heard so far.
+
+In production the IVR platform calls POST /ivr/screen and the contact-centre platform POST /call/screen (shield/api.py).
+Here the seven demo calls are replayed: the samples are cut from each call's real caller audio.
 """
 from __future__ import annotations
 
 import os
 
-SAMPLE_SECONDS = 15.0     # what the IVR collects: phrase repeat + reason for calling
+SAMPLE_SECONDS = 15.0     # a full voice-IVR answer: phrase repeat + reason for calling
+SHORT_ANSWER_SECONDS = 3.0  # demo: a caller who only says a few words ("SIM change") in the voice IVR
+AGENT_SECONDS = 15.0      # the agent check: the first 15 s of the caller's speech with the care agent
+
+IVR_TYPES = {"voice": "Voice IVR (the caller speaks)", "keypad": "Keypad IVR (touch-tone only)"}
 
 MENU = {                  # option -> (name, the IVR intents it covers)
     1: ("Billing question", {"billing_question"}),
@@ -29,7 +39,11 @@ def is_screened(option: int) -> bool:
     return option in SCREENED
 
 
-def sample_transcript(call: dict) -> str:
-    """What the caller said inside the sample window (the caller audio is the caller's turns back to back)."""
-    said = [t["text"] for t in call["turns"] if t["speaker"] == "caller" and t["audio_span"][0] < SAMPLE_SECONDS]
+def transcript_upto(call: dict, seconds: float) -> str:
+    """What the caller said in the first `seconds` of their speech (the caller audio is their turns back to back)."""
+    said = [t["text"] for t in call["turns"] if t["speaker"] == "caller" and t["audio_span"][0] < seconds]
     return " ".join(said)
+
+
+def sample_transcript(call: dict) -> str:
+    return transcript_upto(call, SAMPLE_SECONDS)

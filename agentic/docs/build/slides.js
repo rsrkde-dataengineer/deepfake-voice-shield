@@ -45,53 +45,58 @@ function slide1(pres) {
   const s = pres.addSlide();
   s.background = { color: INK };
   kicker(s, "PHASE 1 · THE DESIGN");
-  txt(s, [{ text: "Three agents behind the IVR: " }, { text: "bots stopped at the door", options: { color: RED2 } }],
+  txt(s, [{ text: "Catch the deepfake " }, { text: "where Shield can hear it", options: { color: RED2 } }],
     { x: M, y: 0.74, w: R - M, h: 0.6, fontSize: 28, bold: true, color: WHITE });
 
-  const y1 = 1.75, h1 = 1.25;
-  box(s, pres, M, y1, 2.35, h1, "Caller and IVR", bullets(["Presses 7 (save desk)",
-    "Repeats a phrase + says why: ~15 s of voice"]));
-  box(s, pres, 3.35, y1, 2.25, h1, "IVR API", bullets(["POST /ivr/screen", "sample, caller ID, account"]),
-    { tag: "RULES", tagColor: SOFT });
-  box(s, pres, 5.9, y1, 2.45, h1, "Orchestrator", bullets(["Rules, not an LLM", "Synthetic first; similarity only if "
-    + "the voice is not clearly AI"]), { tag: "RULES", tagColor: SOFT, line: { color: WHITE, width: 1.5 } });
-  arrow(s, pres, 3.05, y1 + h1 / 2, 3.35, y1 + h1 / 2);
-  arrow(s, pres, 5.6, y1 + h1 / 2, 5.9, y1 + h1 / 2);
+  const cols = [[1.35, 3.25, "THE CALLER MEETS"], [4.95, 4.15, "WHERE SHIELD LISTENS"], [9.4, R - 9.4, "AN AI VOICE IS"]];
+  cols.forEach(([x, w, t]) => txt(s, t, { x, y: 1.5, w, h: 0.25, fontSize: 10, bold: true, color: GRAY, charSpacing: 2 }));
+  const rows = [
+    ["A", BLUE, "Voice IVR, Shield is sure", "the caller answers the IVR (~15 s)", "IVR check", "on the caller's answer: decided in the IVR",
+      "Contained in the IVR", "no self-service; to the fraud desk with the card"],
+    ["B", AMBER, "Keypad IVR", "touch-tone only: the IVR hears no voice", "Agent check", "the first 15 s of the caller's speech with the agent",
+      "Contained during the call", "the card turns red; agent transfers to the fraud desk"],
+    ["C", GREEN, "Voice IVR, not sure", "< 4 s of speech, spoof 50–70 % or weak voiceprint", "Both: listen longer",
+      "agent check on everything heard (IVR answer + 15 s)", "Contained during the call", "the card turns red; agent transfers to the fraud desk"],
+  ];
+  rows.forEach(([tag, col, t1, b1, t2, b2, t3, b3], i) => {
+    const y = 1.82 + i * 1.05, h = 0.95;
+    s.addText(tag, { shape: pres.shapes.OVAL, x: M, y: y + 0.18, w: 0.5, h: 0.5, fill: { color: col }, color: INK,
+      fontSize: 18, bold: true, align: "center", valign: "middle", margin: 0, fontFace: "Arial" });
+    box(s, pres, 1.35, y, 3.25, h, t1, b1, { bodyOpts: { fontSize: 11 } });
+    box(s, pres, 4.95, y, 4.15, h, t2, b2, { line: { color: col, width: 1.5 }, bodyOpts: { fontSize: 11 } });
+    box(s, pres, 9.4, y, R - 9.4, h, t3, b3, { titleColor: RED2, line: { color: RED, width: 1 }, bodyOpts: { fontSize: 11 } });
+    arrow(s, pres, 4.6, y + h / 2, 4.95, y + h / 2);
+    arrow(s, pres, 9.1, y + h / 2, 9.4, y + h / 2);
+  });
 
-  const y2 = 3.45, h2 = 1.55;
-  box(s, pres, M, y2, 3.4, h2, "Synthetic Voice Agent", bullets(["Spectra-AASIST: is it a real human voice?",
-    "≥ 70 % AI voice → skip similarity", "50–70 % not sure → push confirmation"]), { tag: "ML MODEL", tagColor: BLUE });
-  box(s, pres, 4.35, y2, 3.4, h2, "Similarity Agent", bullets(["NVIDIA TitaNet: is it the account holder?",
-    "≥ 0.70 match → verified", "≤ 0.55 someone else → push to the owner"]), { tag: "ML MODEL", tagColor: BLUE });
-  box(s, pres, 8.0, y2, R - 8.0, h2, "Recommendation Agent", bullets(["Decision table picks the action",
-    "LLM writes the story (checked, template fallback)", "Handoff card + trust token"]),
-  { tag: "LLM OPTIONAL", tagColor: AMBER });
-  const seg = (x1, y1_, x2, y2_, color) => s.addShape(pres.shapes.LINE, { x: Math.min(x1, x2), y: Math.min(y1_, y2_),
-    w: Math.abs(x2 - x1), h: Math.abs(y2_ - y1_), line: { color: color || GRAY, width: 1.75 } });
-  const bus = y1 + h1 + 0.22;                                  // orchestrator -> both agents
-  seg(7.125, y1 + h1, 7.125, bus); seg(2.4, bus, 7.125, bus);
-  arrow(s, pres, 2.4, bus, 2.4, y2, { label: "1. always first", lx: 2.5, ly: bus + 0.01 });
-  arrow(s, pres, 6.05, bus, 6.05, y2, { label: "2. only if not clearly AI", lx: 6.15, ly: bus + 0.01, lw: 2.2 });
-  arrow(s, pres, 7.75, y2 + h2 / 2, 8.0, y2 + h2 / 2);
-  const low = y2 + h2 + 0.16;                                  // AI voice: straight to the recommendation
-  seg(2.4, y2 + h2, 2.4, low, RED2); seg(2.4, low, 10.35, low, RED2);
-  arrow(s, pres, 10.35, low, 10.35, y2 + h2, { color: RED2 });
-  txt(s, "AI voice (≥ 70 %): similarity skipped", { x: 4.3, y: low + 0.04, w: 3.2, h: 0.2, fontSize: 10, color: RED2 });
-
-  const y3 = 5.45, h3 = 1.5;
-  box(s, pres, M, y3, 7.05, h3, "Outcomes for the care agent", [
-    { text: "PROCEED ", options: { bold: true, color: GREEN } }, { text: "human voice + voiceprint match: no re-verification, also after a transfer", options: { breakLine: true } },
-    { text: "ESCALATE ", options: { bold: true, color: RED2 } }, { text: "AI voice: no credits or changes; fraud desk (never hang up)", options: { breakLine: true } },
-    { text: "VERIFY ", options: { bold: true, color: AMBER } }, { text: "someone else's voice, weak match or not sure: push to the owner's phone", options: { breakLine: true } },
-    { text: "CONSENT ", options: { bold: true, color: BLUE } }, { text: "a customer's declared AI assistant: owner approves first" },
-  ], { bodyOpts: { fontSize: 11.5, paraSpaceAfter: 3 } });
-  box(s, pres, 8.0, y3, R - 8.0, h3, "Why this order", "A voice clone matches the voiceprint (ours: 0.79). So a voiceprint "
-    + "pass alone would let it in: the synthetic check always runs first. Impostors are real humans: only the "
-    + "voiceprint catches them.", { line: { color: RED, width: 1.5 } });
-  s.addNotes("Phase 1 is deliberately small: one integration point (the IVR API), a rules orchestrator, two ML agents "
-    + "and one recommendation agent. Models measure, rules decide, the LLM only explains, and the care agent acts. "
-    + "Thresholds come from the calibration on held-out LibriSpeech over a G.711 phone line. The pilot screens IVR "
-    + "option 7, the save desk, where bargaining bots ask for credits. If Shield is down, calls run as today.");
+  const y2 = 5.3, h2 = 0.95, w2 = 2.75, gap = (R - M - 4 * w2) / 3;
+  txt(s, "INSIDE EVERY CHECK: THE SAME AGENTS AND RULES", { x: M, y: 5.0, w: 8, h: 0.25, fontSize: 10, bold: true,
+    color: GRAY, charSpacing: 2 });
+  const agents = [
+    ["Orchestrator", "Rules: where to listen, which agent runs next", SOFT],
+    ["Synthetic Voice Agent", "Spectra-AASIST: a real human voice? Always first", BLUE],
+    ["Similarity Agent", "NVIDIA TitaNet: the holder? Only if not clearly AI", BLUE],
+    ["Recommendation Agent", "Decision table + checked LLM story; card, token", AMBER],
+  ];
+  agents.forEach(([t, b, tc], i) => {
+    const x = M + i * (w2 + gap);
+    box(s, pres, x, y2, w2, h2, t, b, { line: { color: tc, width: 1 }, bodyOpts: { fontSize: 10.5 } });
+    if (i) arrow(s, pres, x - gap, y2 + h2 / 2, x, y2 + h2 / 2);
+  });
+  txt(s, [
+    { text: "PROCEED ", options: { bold: true, color: GREEN } }, { text: "verified · " },
+    { text: "ESCALATE ", options: { bold: true, color: RED2 } }, { text: "AI voice · " },
+    { text: "VERIFY ", options: { bold: true, color: AMBER } }, { text: "someone else or not sure · " },
+    { text: "CONSENT ", options: { bold: true, color: BLUE } }, { text: "declared AI assistant · " },
+    { text: "CHECKING ", options: { bold: true, color: WHITE } }, { text: "listening, hold changes · never hang up" },
+  ], { x: M, y: 6.55, w: R - M, h: 0.4, fontSize: 12, color: SOFT });
+  s.addNotes("The comment we got: stop the deepfake in the IVR when the IVR is voice based; when it is keypad based, "
+    + "stop it during the agent conversation; when the IVR is not sure, do both. That is exactly the design. A: in a "
+    + "voice IVR the caller's ~15 s answer is checked in the IVR, and a clear AI voice never reaches an agent: it goes "
+    + "to the fraud desk with the card, never hung up. B: a keypad IVR hears no voice, so Shield checks the first 15 "
+    + "seconds with the care agent, whose card says CHECKING until then. C: if the IVR heard less than 4 seconds, or "
+    + "the score is in the grey zone, Shield listens longer with the agent and decides on everything it heard. Same "
+    + "three agents and the same rules in both places; the orchestrator only decides where to listen.");
 }
 
 // ---- slide 2: evidence + roadmap --------------------------------------------------------------------------------
@@ -99,7 +104,7 @@ function slide2(pres) {
   const s = pres.addSlide();
   s.background = { color: INK };
   kicker(s, "PHASE 1 · EVIDENCE AND NEXT STEPS");
-  txt(s, [{ text: "Seven calls, seven right answers: " }, { text: "real models on real audio", options: { color: RED2 } }],
+  txt(s, [{ text: "Seven calls, three IVR paths, " }, { text: "the same right answers", options: { color: RED2 } }],
     { x: M, y: 0.74, w: R - M, h: 0.6, fontSize: 28, bold: true, color: WHITE });
 
   const rows = [
@@ -122,24 +127,26 @@ function slide2(pres) {
   });
   s.addTable([hdr, ...body], { x: M, y: 1.7, w: 6.4, colW: [2.9, 1.0, 1.25, 1.25], fontFace: "Arial", fontSize: 12,
     color: SOFT, border: { type: "solid", pt: 0.5, color: "3A3A38" }, rowH: 0.36, valign: "middle" });
-  txt(s, "Spectra-AASIST + NVIDIA TitaNet on each call's 15 s sample (LibriSpeech humans, a Chatterbox clone, Kokoro "
-    + "TTS), < 1 s per call. Held-out test: 0 of 120 real phone voices flagged, all 82 fakes caught. Small read-speech "
-    + "sets, known generators: not production accuracy.", { x: M, y: 4.75, w: 6.4, h: 0.8, fontSize: 10.5, color: GRAY });
+  txt(s, "Same action on all three paths (voice IVR, a 3 s answer, keypad): 21 of 21, asserted by the tests. A clear "
+    + "AI voice is contained in the IVR on path A and during the agent call on B and C. Spectra-AASIST + NVIDIA TitaNet "
+    + "on each call's real audio (LibriSpeech humans, a Chatterbox clone, Kokoro TTS), < 1 s per check. Held-out "
+    + "test: 0 of 120 real phone voices flagged, all 82 fakes caught. Small read-speech sets, known generators: not "
+    + "production accuracy.", { x: M, y: 4.62, w: 6.4, h: 1.0, fontSize: 10.5, color: GRAY });
 
   const x2 = 7.45, w2 = R - x2;
   box(s, pres, x2, 1.7, w2, 1.3, "Guardrails", bullets(["The LLM never decides: the action comes from the table",
     "Story must state the action; no 'verified' unless PROCEED; never 'hang up'",
     "Shield down → calls run as today"], 3), { bodyOpts: { fontSize: 11 } });
   box(s, pres, x2, 3.15, w2, 1.95, "Roadmap", [
-    { text: "Phase 1  ", options: { bold: true, color: WHITE } }, { text: "IVR screening, 3 agents · pilot on option 7", options: { breakLine: true } },
+    { text: "Phase 1  ", options: { bold: true, color: WHITE } }, { text: "3 agents in the IVR and the first 15 s with the agent · pilot on option 7", options: { breakLine: true } },
     { text: "Phase 2  ", options: { bold: true, color: WHITE } }, { text: "in-call checks: conversation analyst, liveness challenge, caller-ID risk (built: 8-agent version)", options: { breakLine: true } },
     { text: "Phase 3  ", options: { bold: true, color: WHITE } }, { text: "learning loop; AASIST3 ensemble promoted only after a held-out test and approval" },
   ], { bodyOpts: { fontSize: 11, paraSpaceAfter: 5 } });
-  box(s, pres, x2, 5.25, w2, 1.65, "The ask", bullets(["IVR team: a test hook on option 7 that sends a 15 s sample",
+  box(s, pres, x2, 5.25, w2, 1.65, "The ask", bullets(["IVR team: option 7 sends the caller's answer; contact centre: an audio fork of the first 15 s",
     "Tech Coach: approve the models and one LLM for the story", "4-week shadow pilot on GKE, then a live pilot"], 4),
   { line: { color: RED, width: 1.5 }, bodyOpts: { fontSize: 11.5 } });
   txt(s, "Business case (submitted): 60–90 s saved per verified transfer, ~76,000 agent hours, ~$2.2M a year.",
-    { x: M, y: 5.7, w: 6.4, h: 0.5, fontSize: 12, bold: true, color: WHITE });
+    { x: M, y: 5.85, w: 6.4, h: 0.5, fontSize: 12, bold: true, color: WHITE });
   s.addNotes("Every number on the table is a real model run on the call's audio; tests in agentic/tests assert all "
     + "seven outcomes. The clone matched the voiceprint at 0.79, which is why the synthetic agent goes first. Phase 2 "
     + "is already built as the 8-agent version (git tag agentic-8-agent-snapshot). Limits: small read-speech sets, "

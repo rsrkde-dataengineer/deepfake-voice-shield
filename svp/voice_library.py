@@ -10,11 +10,16 @@ For every clip, clean and through the simulated 8 kHz G.711 phone line:
 Game clips (about 10 s, loudness-matched, .m4a) are cut, written into the site folder and scored on exactly the audio
 that is played. The four original Game callers (from the demo calls) get the ensemble score of their quiz clip too.
 
-Writes <OWN>/library.json (read by site_build/export.py), <OWN>/voice_library_results.csv and .md (the full table) and
-caches scores in <OWN>/voice_library_scores.json (re-runs only score what is new).
+Every clip also gets a playable excerpt for the site's Evidence page (the latest test run, all voices): the Game clips
+reuse their lib_*.m4a, the others are written as v2_*.m4a. The table scores are on the whole recording.
 
-    cd <repo> && PYTORCH_ENABLE_MPS_FALLBACK=1 .venv-ml/bin/python svp/voice_library.py
+Writes <OWN>/library.json (read by site_build/export.py), <OWN>/voice_library_results.csv and .md (the full table) and
+caches scores in <OWN>/voice_library_scores.json (re-runs only score what is new; --fresh re-scores everything and
+cross-checks "Shield today" against the product's own detector, vshield.detectors.synthetic_probability).
+
+    cd <repo> && PYTORCH_ENABLE_MPS_FALLBACK=1 .venv-ml/bin/python svp/voice_library.py [--fresh]
 """
+import re
 import csv
 import json
 import subprocess
@@ -209,7 +214,11 @@ HOLDER_NAME = {"pavithra": "Pavithra", "pooja": "Pooja"}
 
 def main() -> None:
     t0 = time.time()
+    fresh = "--fresh" in sys.argv
+    if fresh and CACHE.exists():
+        CACHE.rename(CACHE.with_suffix(".previous.json"))         # keep the last run for comparison
     cache = json.loads(CACHE.read_text()) if CACHE.exists() else {}
+    check = {"clips": 0, "max_diff": 0.0}                         # Shield today vs the product's detector
     save = lambda: CACHE.write_text(json.dumps(cache))  # noqa: E731
     print("Loading Spectra-AASIST, Spectra-AASIST3 and TitaNet ...", flush=True)
     models()
@@ -228,6 +237,9 @@ def main() -> None:
                 y16 = telephone(y16).astype(np.float32)
             holder = c["holder"] if c["holder"] and c["holder"] != "pooja" else None   # Pooja: game cut only
             cache[key] = score(y16, enrol[holder] if holder else None)
+            if fresh and len(y16) <= 60 * SR:                    # the product's own function, on the same audio
+                diff = abs(detectors.synthetic_probability(y16) - cache[key]["today_p"])
+                check = {"clips": check["clips"] + 1, "max_diff": max(check["max_diff"], round(diff, 5))}
             save()
             s = cache[key]
             print(f"{time.time() - t0:6.0f}s {ch:5s} {c['path'][:44]:44s} today {s['today_p']:6.1%}  ens {s['ens_min']:7.2f}"
@@ -268,12 +280,63 @@ def main() -> None:
         name, what = MAKERS[maker]
         quiz_extra[cid] = {"maker": name, "makerWhat": what, **ens_fields(s)}
 
+    # 4. Every voice, playable on the Evidence page: the Game clips reuse their file, the others get a v2_* excerpt.
+    everyone = []
+    for c in clips:
+        cid = c["id"] or clip_name(c["path"])
+        m4a = SITE / f"{cid}.m4a"
+        if not c["id"] and (fresh or not m4a.exists()):
+            y, sr = load16(c["path"])
+            wav = WORK / f"{cid}.wav"
+            sf.write(wav, cut(tidy(resample(y, sr, 24_000), 24_000), 24_000), 24_000)
+            subprocess.run(["afconvert", "-f", "m4af", "-d", "aac", "-b", "64000", str(wav), str(m4a)], check=True)
+        everyone.append(public_row(c, cid, cache))
+    print(f"all voices: {len(everyone)} playable clips in {SITE.name}", flush=True)
+
     rows = table(clips, cache)
-    LIBRARY.write_text(json.dumps({"generated": datetime.now().strftime("%Y-%m-%d %H:%M"),
-                                   "thresholds": {"today": TODAY_AT, "ensemble": ENS_AT, "ensembleSafe": ENS_SAFE_AT},
-                                   "rounds": ROUNDS, "clips": game, "quizExtra": quiz_extra}, indent=1) + "\n")
+    now = datetime.now().strftime("%Y-%m-%d %H:%M")
+    if fresh:
+        RUNLOG.write_text(json.dumps({"date": now, "seconds": round(time.time() - t0), "device": detectors.device(),
+                                      "product_check": check}, indent=1) + "\n")
+    run = json.loads(RUNLOG.read_text()) if RUNLOG.exists() else {"date": now}
+    LIBRARY.write_text(json.dumps({"generated": now,
+                                   "thresholds": {"today": TODAY_AT, "ensemble": ENS_AT, "ensembleSafe": ENS_SAFE_AT,
+                                                  "match": MATCH_AT},
+                                   "rounds": ROUNDS, "clips": game, "quizExtra": quiz_extra,
+                                   "all": {"run": run, "rows": everyone}}, indent=1) + "\n")
     write_table(rows)
-    print(f"library.json: {len(game)} game clips, {len(ROUNDS)} rounds; table: {len(rows)} files ({time.time() - t0:.0f} s)")
+    print(f"library.json: {len(game)} game clips, {len(ROUNDS)} rounds; table: {len(rows)} files ({time.time() - t0:.0f} s)"
+          + (f"; product check on {check['clips']} clips, max difference {check['max_diff']}" if fresh else ""))
+
+
+RUNLOG = OWN / "voice_library_run.json"
+
+
+def clip_name(path: str) -> str:
+    """A site file name Code.gs serves: v2_ + lowercase letters, digits and underscores."""
+    return "v2_" + re.sub(r"_+", "_", re.sub(r"[^a-z0-9]", "_", Path(path).with_suffix("").as_posix().lower())).strip("_")
+
+
+def public_who(who: str) -> str:
+    """Teammates are not named on the site (the director's rule): 'a teammate'."""
+    who = re.sub(r"of (Pavithra|Pooja|Jegan)( \(teammate\))?", "of a teammate", who)
+    return re.sub(r"(Pavithra|Pooja|Jegan) \(teammate\)", "A teammate", who)
+
+
+def public_row(c: dict, cid: str, cache: dict) -> dict:
+    """One voice for the Evidence page: scores on the whole recording, clean and through the phone line."""
+    name, what = MAKERS[c["maker"]]
+
+    def ch(s: dict) -> dict:
+        return {"p": s["today_p"], "today": s["today_p"] >= TODAY_AT, "ensMin": s["ens_min"], "ens": s["ens_min"] < ENS_AT,
+                "ensSafe": s["ens_min"] < ENS_SAFE_AT, "ensSpoof": s["max_spoof"], "by": s["flagged_by"]}
+    cl, ph = cache[f"{c['path']}|clean"], cache[f"{c['path']}|phone"]
+    out = {"file": cid + ".m4a", "truth": c["truth"], "maker": name, "makerKey": c["maker"], "makerWhat": what,
+           "who": public_who(c["who"]), "seconds": cl["seconds"], "inGame": bool(c["id"]),
+           "clean": ch(cl), "phone": ch(ph)}
+    if "sim" in cl:
+        out.update({"sim": cl["sim"], "match": cl["sim"] >= MATCH_AT})
+    return out
 
 
 def ens_fields(s: dict) -> dict:

@@ -186,6 +186,18 @@
   .legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
   .chart svg { width: 100%; height: auto; display: block; }
   details { margin-top: 18px; border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; }
+  .vplay { width: 32px; height: 32px; border-radius: 50%; border: 0; background: var(--ink); color: #fff; font-size: 1.05rem;
+    display: grid; place-items: center; cursor: pointer; }
+  .vplay:hover { background: var(--brand); }
+  .vplay.err { background: var(--critical); }
+  table.voices td { vertical-align: middle; }
+  table.voices .vname { font-weight: 650; }
+  table.voices tr.missed td { background: rgba(208,59,59,0.05); }
+  .res { display: inline-block; font-size: 0.76rem; font-weight: 750; border-radius: 999px; padding: 2px 9px; color: #fff;
+    white-space: nowrap; }
+  table.makers tr[data-lmaker] { cursor: pointer; }
+  table.makers tr[data-lmaker]:hover td { background: var(--soft); }
+  table.makers tr.on td { background: var(--soft); font-weight: 700; }
   details summary { cursor: pointer; font-weight: 650; }
   details ul { margin: 10px 0 0; padding-left: 20px; font-size: 0.9rem; color: var(--ink2); }
 
@@ -512,6 +524,7 @@
     if (CUR === "ears") EARS.stop();
     if (CUR === "game") GAMEQ.stop();
     if (CUR === "same") gameStop();
+    if (CUR === "evidence") vStop();
     CUR = name;
     PAGES.forEach(function (p) { $("page-" + p).hidden = p !== name; });
     Array.prototype.forEach.call(document.querySelectorAll(".site nav button"), function (b) {
@@ -772,7 +785,10 @@
     var E = DATA.evaluation, h = [];
     h.push(hero("Evidence", "Measured, <span>not claimed</span>", "How well Spectra-AASIST and NVIDIA TitaNet separate real " +
       "voices from clones and text-to-speech, on held-out voices with thresholds fixed in advance."));
-    h.push('<div class="wrap"><section class="section"><div class="toolbar"><div class="seg" id="seg-split">' +
+    if (DATA.library && DATA.library.all) h.push('<div class="wrap"><section class="section" id="lib-run"></section></div>');
+    h.push('<div class="wrap"><section class="section">' + head("Held-out evaluation: hundreds of voices, thresholds " +
+      "fixed in advance", "LibriSpeech speakers, their voice clones and text-to-speech voices, scored clean and through " +
+      "a phone line.") + '<div class="toolbar"><div class="seg" id="seg-split">' +
       Object.keys(SPLITS).filter(function (s) { return E.splits[s]; }).map(function (s) {
         return '<button data-split="' + s + '">' + SPLITS[s] + "</button>";
       }).join("") + '</div><div class="seg" id="seg-ch">' + Object.keys(CHANNELS).map(function (c) {
@@ -786,6 +802,133 @@
       evidenceBody();
     });
     evidenceBody();
+    if ($("lib-run")) {
+      $("lib-run").addEventListener("click", function (e) {
+        var b = e.target.closest("[data-lch],[data-lf],[data-lmaker],[data-vplay]");
+        if (!b) return;
+        if (b.hasAttribute("data-vplay")) return vPlay(b.getAttribute("data-vplay"));
+        if (b.hasAttribute("data-lch")) LV.ch = b.getAttribute("data-lch");
+        if (b.hasAttribute("data-lf")) { LV.filter = b.getAttribute("data-lf"); LV.maker = null; }
+        if (b.hasAttribute("data-lmaker")) {
+          var m = b.getAttribute("data-lmaker");
+          LV.maker = LV.maker === m ? null : m;
+          LV.filter = "all";
+        }
+        libRun();
+      });
+      libRun();
+    }
+  }
+
+  // ---- the latest test run: every voice in Voice samples 2, scored by svp/voice_library.py ----
+  var LV = { ch: "phone", filter: "all", maker: null };
+  var vAudio = new Audio(), vCur = null;
+  vAudio.addEventListener("ended", function () { vIcons(); });
+  function vIcons() {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-vplay]"), function (b) {
+      b.innerHTML = icon(b.getAttribute("data-vplay") === vCur && !vAudio.paused ? "pause" : "play_arrow");
+    });
+  }
+  function vStop() { vAudio.pause(); vIcons(); }
+  function vPlay(file) {
+    if (vCur === file && !vAudio.paused) { vStop(); return; }
+    audio.pause(); EARS.stop(); GAMEQ.stop(); gameStop();
+    vAudio.pause();
+    audioURL(file, function (url) {
+      if (vCur !== file) { vCur = file; vAudio.src = url; }
+      var p = vAudio.play();
+      if (p && p.catch) p.catch(function () { vIcons(); });
+      vIcons();
+    }, function () {
+      var b = document.querySelector('[data-vplay="' + file + '"]');
+      if (b) { b.classList.add("err"); b.title = "This clip is missing from the Drive folder"; }
+    });
+  }
+  function libResult(r, c) {   // [text, color, missed?] for one voice on one channel
+    if (r.truth === "unknown") return ["Source not confirmed", MUTED, false];
+    if (r.truth === "ai") {
+      if (c.today) return ["Caught", GOOD, false];
+      if (c.ens) return ["Missed today · caught in testing", WARNING, true];
+      return ["Missed by both", CRITICAL, true];
+    }
+    if (c.today) return ["False alarm", CRITICAL, true];
+    if (c.ens) return ["Human · false alarm in testing", WARNING, false];
+    return ["Human: correct", GOOD, false];
+  }
+  function libRun() {
+    var L = DATA.library.all, rows = L.rows, run = L.run || {}, ch = LV.ch, T = DATA.library.thresholds;
+    var ai = rows.filter(function (r) { return r.truth === "ai"; }), real = rows.filter(function (r) { return r.truth === "real"; });
+    var count = function (list, f) { return list.filter(f).length; };
+    var today = count(ai, function (r) { return r[ch].today; }), ens = count(ai, function (r) { return r[ch].ens; });
+    var safe = count(ai, function (r) { return r[ch].ensSafe; });
+    var fa = count(real, function (r) { return r[ch].today; }), faE = count(real, function (r) { return r[ch].ens; });
+    var cloned = ai.filter(function (r) { return r.sim !== undefined; });
+    var makers = [], byMaker = {};
+    rows.forEach(function (r) {
+      if (!byMaker[r.maker]) { byMaker[r.maker] = { n: 0, ai: 0, today: 0, ens: 0, real: 0, faT: 0, faE: 0, what: r.makerWhat, truth: r.truth }; makers.push(r.maker); }
+      var m = byMaker[r.maker]; m.n++;
+      if (r.truth === "ai") { m.ai++; if (r[ch].today) m.today++; if (r[ch].ens) m.ens++; }
+      if (r.truth === "real") { m.real++; if (r[ch].today) m.faT++; if (r[ch].ens) m.faE++; }
+    });
+    var h = [head("Latest test run: every voice we collected", rows.length + " recordings from our own voice samples " +
+      "(ElevenLabs, ChatGPT, Gemini, Grok, Qwen3-TTS, a voice-cloning app, and real teammates), each scored by Shield's " +
+      "models on the whole recording.")];
+    h.push('<div class="toolbar"><div class="seg">' + [["phone", "Phone line (8 kHz G.711)"], ["clean", "Clean audio"]].map(function (c) {
+      return '<button data-lch="' + c[0] + '" class="' + (ch === c[0] ? "on" : "") + '">' + c[1] + "</button>";
+    }).join("") + '</div><div class="seg">' + [["all", "All " + rows.length], ["ai", "AI voices " + ai.length],
+      ["real", "Real voices " + real.length], ["missed", "Missed today " + (ai.length - today)]].map(function (f) {
+      return '<button data-lf="' + f[0] + '" class="' + (LV.filter === f[0] && !LV.maker ? "on" : "") + '">' + f[1] + "</button>";
+    }).join("") + "</div></div>");
+    h.push('<div class="grid g4">' +
+      kpi("Shield today catches", pct(today / ai.length), today + " of " + ai.length + " AI voices (Spectra-AASIST, " +
+        "threshold " + T.today + ").", "", today === ai.length ? GOOD : "") +
+      kpi("Upgraded detector, in testing", pct(ens / ai.length), ens + " of " + ai.length + " (Spectra-AASIST + AASIST3). " +
+        "At its safe setting: " + safe + " of " + ai.length + ".", "", GOOD) +
+      kpi("Real voices flagged", fa + " of " + real.length, "Shield today. The detector in testing flags " + faE + " of " +
+        real.length + ".", "", fa ? CRITICAL : GOOD) +
+      (cloned.length ? kpi("Teammate clones passed by voiceprint", count(cloned, function (r) { return r.match; }) + " of " +
+        cloned.length, "NVIDIA TitaNet compares the clone with the real teammate's voice on file.", "", GOOD) : "") + "</div>");
+    h.push('<div style="overflow-x:auto;margin-top:18px"><table class="results makers"><thead><tr><th>Made with</th>' +
+      '<th class="r">Voices</th><th class="r">Shield today</th><th class="r">In testing</th><th>What it is</th></tr></thead><tbody>' +
+      makers.map(function (k) {
+        var m = byMaker[k], cell = function (x) { return m.ai ? x + " of " + m.ai : (m.real ? (x ? x + " wrongly flagged" : "none flagged") : "–"); };
+        return '<tr data-lmaker="' + esc(k) + '" class="' + (LV.maker === k ? "on" : "") + '"><td class="nw">' + esc(k) +
+          '</td><td class="r">' + m.n + '</td><td class="r">' + cell(m.ai ? m.today : m.faT) + '</td><td class="r">' +
+          cell(m.ai ? m.ens : m.faE) + '</td><td class="small">' + esc(m.what || (m.truth === "real" ? "teammates and a recorded conversation" : "")) +
+          "</td></tr>";
+      }).join("") + '</tbody></table></div><p class="small">Click a row to list only that maker\'s voices.</p>');
+    var seen = {}, list = rows.map(function (r) { seen[r.maker] = (seen[r.maker] || 0) + 1; return [r, seen[r.maker]]; });
+    list = list.filter(function (x) {
+      var r = x[0];
+      if (LV.maker) return r.maker === LV.maker;
+      if (LV.filter === "ai") return r.truth === "ai";
+      if (LV.filter === "real") return r.truth === "real";
+      if (LV.filter === "missed") return r.truth === "ai" && !r[ch].today;
+      return true;
+    });
+    h.push('<div style="overflow-x:auto"><table class="results voices"><thead><tr><th></th><th>Voice</th><th>Truth</th>' +
+      '<th class="r">Shield today</th><th class="r">In testing</th><th class="r">Voiceprint</th><th>Result</th></tr></thead><tbody>' +
+      list.map(function (x) {
+        var r = x[0], c = r[ch], res = libResult(r, c);
+        return '<tr class="' + (res[2] ? "missed" : "") + '"><td><button class="vplay" data-vplay="' + esc(r.file) +
+          '" aria-label="Play">' + icon(r.file === vCur && !vAudio.paused ? "pause" : "play_arrow") + '</button></td><td><div class="vname">' +
+          esc(r.maker) + " " + x[1] + (r.inGame ? ' <span class="small" style="color:' + MUTED + '">· in the Game</span>' : "") +
+          '</div><div class="small">' + esc(r.who) + " · " + r.seconds.toFixed(0) + ' s</div></td><td class="nw">' +
+          (r.truth === "ai" ? "AI" : r.truth === "real" ? "Real" : "Unknown") + '</td><td class="r">' + pct(c.p) +
+          (c.today ? " &middot; AI" : "") + '</td><td class="r">' + pct(c.ensSpoof) + (c.ens ? " &middot; AI" : "") +
+          '</td><td class="r">' + (r.sim !== undefined ? r.sim.toFixed(2) + (r.match ? " match" : r.sim > 0.55 ? " close" : " not her") : "–") +
+          '</td><td><span class="res" style="background:' + res[1] + '">' + esc(res[0]) + "</span></td></tr>";
+      }).join("") + "</tbody></table></div>");
+    var chk = run.product_check;
+    h.push('<p class="small">Run ' + esc(run.date || DATA.library.generated) + (run.device ? " on a laptop (" + esc(run.device) + ")" : "") +
+      (run.seconds ? ", " + Math.round(run.seconds / 60) + " minutes for all " + rows.length + " voices, clean and phone" : "") + ". " +
+      (chk && chk.clips ? "Shield today was cross-checked against the product's own detector on " + chk.clips +
+        " recordings: largest difference " + (chk.max_diff * 100).toFixed(2) + " points. " : "") +
+      "Shield today = the score the product uses (AI at " + T.today + "). In testing = Spectra-AASIST + AASIST3, worst " +
+      "4-second window, AI if below " + T.ensemble + "; its thresholds were tuned partly on these clips, so its numbers are " +
+      "optimistic. The play button plays about 10 seconds; the scores are for the whole recording. Small set, made by our " +
+      "team with each tool: not production accuracy.</p>");
+    $("lib-run").innerHTML = h.join("");
   }
   function evidenceBody() {
     var E = DATA.evaluation, res = E.splits[EV.split], m = res.channels[EV.ch], n = res.counts, imp = m.impostors;

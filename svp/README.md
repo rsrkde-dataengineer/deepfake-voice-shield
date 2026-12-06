@@ -10,7 +10,7 @@ calls) is unchanged.
 | In this repo | Not in this repo |
 |---|---|
 | `SVP_package.zip.enc`: the built package (site with its audio, slides, presenter guide), **encrypted** (AES-256) | The passphrase: shared privately, never written to git |
-| `unpack.sh`: decrypts and unzips it | Teammates' raw recordings and the AI clones made from them |
+| `pack.sh` / `unpack.sh`: build + encrypt / decrypt + unzip it | Teammates' raw recordings and the AI clones made from them |
 | `web_app/Code.gs`: the Apps Script that serves the site | Built call data (`data_own/`), working files (`work/`) |
 | `site_build/`, `slides_build/` and the Python scripts that build the calls and the game | |
 
@@ -30,10 +30,11 @@ This is a separate project with its own Drive folder, "Deepfake Voice Shield SVP
 3. **script.google.com → New project.** Rename it "Deepfake Voice Shield SVP". Replace everything in `Code.gs` with
    `web_app/Code.gs` (the same file is in the package at `site/Code.gs`). Save.
 4. Choose **checkSetup** in the function list and click **Run**. Allow access the first time. The log shows today's site
-   version and **19 audio files**.
+   version and the audio files (**93** since the Evidence page plays every voice in Voice samples 2).
 5. **Deploy → New deployment →** gear icon → **Web app**. Execute as: **Me**. Who has access: **Anyone within your
    organization**. Deploy.
-6. Copy the `/exec` link and add **`?page=same`**: it opens on the game. Other pages: `?page=demo`, `?page=value`.
+6. Copy the `/exec` link and add **`?page=same`**: it opens on the game. Other pages: `?page=game`, `?page=evidence`,
+   `?page=demo`, `?page=value`.
 7. Open `SVP_opening_slides.pptx` in PowerPoint or Keynote. Select the red **Open Shield** button on slide 2, then
    Insert → Link, and paste the link.
 
@@ -62,10 +63,13 @@ zsh ~/Downloads/"Shield own voices"/run_all.sh     # calls -> model scores -> ga
 | `score_game.py` | Scores the game clips with both models and writes the game data |
 | `test_pavithra_voices.py` | Checks a person's real voice against their clones: voiceprint and deepfake detector, clean and phone line |
 | `jegan_*.py` | Checks Jegan's Spectra-AASIST + AASIST3 detector against our held-out sets |
+| `voice_library.py [--fresh]` | Scores every voice in `~/Downloads/Voice samples 2` (Shield today, the AASIST3 ensemble, TitaNet; clean and phone line), writes the Game clips and a clip per voice for the Evidence page. `--fresh` re-scores everything and cross-checks against the product's detector |
+| `site_build/test_game.py` | End-to-end test through the real `Code.gs`: Game, Evidence (every voice playable), Test your ears, Real or clone? |
 
-After a rebuild, encrypt the new package with the same passphrase (it asks twice), then commit it:
+After a rebuild, pack and encrypt the package with the team passphrase (it asks twice), then commit it:
 
 ```bash
-/usr/bin/openssl enc -aes-256-cbc -md sha256 -pbkdf2 -iter 200000 -salt \
-  -in ~/Downloads/"Shield own voices"/SVP_package.zip -out svp/SVP_package.zip.enc
+zsh svp/pack.sh                      # site (every voice clip), Code.gs, slides, results -> svp/SVP_package.zip.enc
+zsh svp/pack.sh --with-originals     # also the original recordings in "Voice samples 2" (about 63 MB more)
+git add svp/SVP_package.zip.enc && git commit -m "SVP: new package" && git push
 ```

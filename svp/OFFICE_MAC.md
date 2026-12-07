@@ -12,13 +12,24 @@ The site has 7 pages. The Live Demo now has a **Voice samples (103)** tab: every
 
 ## 1. Get the package (Terminal)
 
+The package and `unpack.sh` are only on the branch **`agentic-shield`**, not on `main` (the repo's default branch). A plain
+clone, a GitHub "Download ZIP" or a `git pull` on `main` doesn't have them: that gives "no such file or directory".
+
 ```bash
-cd ~/path/to/deepfake-voice-shield          # your clone of the repo
-git fetch origin && git checkout agentic-shield && git pull
-git log -1 --format='%cd  %s' -- svp/SVP_package.zip.enc    # should be 7 Dec 2026 or later
+# no clone on this Mac yet:
+git clone -b agentic-shield https://github.com/rsrkde-dataengineer/deepfake-voice-shield.git ~/deepfake-voice-shield
+cd ~/deepfake-voice-shield
+
+# or, in an existing clone (run from its top folder, the one with README.md and svp/):
+git fetch origin && git checkout agentic-shield && git pull origin agentic-shield
+
+git branch --show-current                   # must say: agentic-shield
+ls -lh svp/unpack.sh svp/SVP_package.zip.enc   # the package is about 23 MB
 zsh svp/unpack.sh                           # type the team passphrase
 ls ~/Desktop/SVP_package/site/"Deepfake Voice Shield SVP" | wc -l    # 226 = index.html + 225 audio files
 ```
+
+If `git checkout` refuses because of local changes, run `git stash` first.
 
 `unpack.sh` writes `~/Desktop/SVP_package`: `site/Deepfake Voice Shield SVP` (the folder for Drive), `site/Code.gs`,
 the opening slides, `for_slides`, and the voice results.
@@ -95,6 +106,7 @@ and add `#demo` to the address. It runs offline, audio included.
 | `checkSetup` says an old version | An older copy of the folder is still the newest one: trash it and run `checkSetup` again |
 | "Drive folder ... not found" | The folder must be in My Drive of the account that owns the script, named exactly `Deepfake Voice Shield SVP` |
 | "... is missing from the Drive folder" | The upload isn't finished, or a file was converted: upload the folder again with Convert uploads off |
-| `unpack.sh`: `bad decrypt` | Wrong passphrase, or an old package: `git pull` again |
+| `no such file or directory: svp/unpack.sh` (or the `.enc` file) | You're on `main` or not in the repo's top folder: step 1, then `git branch --show-current` must say `agentic-shield` |
+| `unpack.sh`: `bad decrypt` | Wrong passphrase (type it again), or an old package: `git pull origin agentic-shield` |
 | `unpack.sh`: `unknown option -pbkdf2` | Old macOS OpenSSL: `brew install openssl@3`, then in `svp/unpack.sh` change `/usr/bin/openssl` to `$(brew --prefix openssl@3)/bin/openssl` |
 | A voice doesn't play | Wait a few seconds and press Play again; if it still fails, check that its `lv_*.m4a` file is in the Drive folder |

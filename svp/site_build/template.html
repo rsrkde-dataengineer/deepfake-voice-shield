@@ -1403,7 +1403,9 @@
   audio.preload = "auto";
   function call() { return DATA.calls[S.ci]; }
   function snap() { return call().snaps[S.k]; }
+  var callWant = null;          // "play" / "next" pressed while the call audio was still on its way from Drive
   function setAudioStatus(state) {
+    S.audioState = state;
     $("audio-status").textContent = {
       loading: "Loading the call audio…",
       ready: "Call audio ready: real voices, played as each turn happens.",
@@ -1415,10 +1417,21 @@
     audioOK = false;
     setAudioStatus("loading");
     audioURL(c.audioFile || c.id + ".mp3", function (url) { if (S.ci === i) { audio.src = url; audio.load(); } },
-      function () { if (S.ci === i) setAudioStatus("missing"); });
+      function () { if (S.ci === i) { setAudioStatus("missing"); runWanted(); } });
   }
-  audio.addEventListener("canplay", function () { if (!audioOK) { audioOK = true; setAudioStatus("ready"); } });
-  audio.addEventListener("error", function () { if (audio.getAttribute("src")) { audioOK = false; setAudioStatus("missing"); } });
+  audio.addEventListener("canplay", function () { if (!audioOK) { audioOK = true; setAudioStatus("ready"); runWanted(); } });
+  audio.addEventListener("error", function () {
+    if (audio.getAttribute("src")) { audioOK = false; setAudioStatus("missing"); runWanted(); }
+  });
+  function waitForAudio(what) {   // Apps Script takes a second or more per file: start with sound when it arrives
+    if (!$("hear").checked || S.audioState !== "loading") return false;
+    callWant = callWant === what ? null : what;                   // pressing again cancels
+    $("audio-status").textContent = callWant ? "Getting the call audio… it starts as soon as it arrives." :
+      "Loading the call audio…";
+    render();
+    return true;
+  }
+  function runWanted() { var w = callWant; callWant = null; if (w === "play") play(); else if (w === "next") next(); }
 
   function startClock(t) {
     if ($("hear").checked && audioOK) {
@@ -1433,7 +1446,7 @@
   }
   function now() { return S.clock.mode === "audio" ? audio.currentTime : (performance.now() - S.clock.t0) / 1000; }
   function stopAll() {
-    S.playing = false; S.segEnd = null; S.clock = null;
+    S.playing = false; S.segEnd = null; S.clock = null; callWant = null;
     audio.pause();
     cancelAnimationFrame(S.raf);
   }
@@ -1450,7 +1463,7 @@
   }
   function play() {
     var turns = call().turns;
-    if (S.k >= turns.length) return;
+    if (S.k >= turns.length || waitForAudio("play")) return;
     stopAll();
     S.playing = true;
     startClock(S.k === 0 ? 0 : Math.max(0, turns[S.k].start - 0.3));
@@ -1459,7 +1472,7 @@
   }
   function next() {
     var turns = call().turns;
-    if (S.k >= turns.length) return;
+    if (S.k >= turns.length || waitForAudio("next")) return;
     stopAll();
     var tr = turns[S.k];
     S.k++;
@@ -1558,24 +1571,42 @@
   }
   function selectSample(i) {
     stopAll(); sStop();
-    S.samples = true; S.si = Math.max(0, Math.min(SAMPLES.length - 1, i)); SS.t = 0; SS.key = "";
+    S.samples = true; S.si = Math.max(0, Math.min(SAMPLES.length - 1, i)); SS.t = 0; SS.key = ""; SS.want = false;
     setView(); renderCalls(); sLoad(S.si); renderSample();
+    // Apps Script takes a second or more per file: fetch the demo picks and the next voice in the background
+    PICKS.concat([{ i: S.si + 1 }]).forEach(function (p) { if (SAMPLES[p.i]) audioURL(SAMPLES[p.i].live.audio, function () {}); });
   }
   function sLoad(i) {
-    SS.ok = false;
-    $("s-status").textContent = "Loading the voice…";
+    SS.ok = false; SS.failed = false;
+    $("s-status").textContent = "Getting the voice…";
     audioURL(SAMPLES[i].live.audio, function (url) { if (S.si === i) { sAudio.src = url; sAudio.load(); } },
-      function () { if (S.si === i) $("s-status").textContent = "Audio not found. The replay still works, without sound."; });
+      function () { if (S.si === i) sFailed(); });
+  }
+  function sFailed() {          // the file is really missing: replay without sound, and say so
+    SS.failed = true;
+    $("s-status").textContent = "This voice's audio isn't in the Drive folder. The replay works, without sound.";
+    if (SS.want) { SS.want = false; sPlay(); }
   }
   sAudio.addEventListener("canplay", function () {
-    if (!SS.ok) { SS.ok = true; $("s-status").textContent = "Real voice: the models' scores appear as it plays."; }
+    if (SS.ok) return;
+    SS.ok = true;
+    $("s-status").textContent = "Real voice: the models' scores appear as it plays.";
+    if (SS.want && S.samples) { SS.want = false; sPlay(); }     // Play was pressed while the voice was on its way
   });
+  sAudio.addEventListener("error", function () { if (sAudio.getAttribute("src") && !SS.ok && S.samples) sFailed(); });
   function sDur() { return sRow().live.seconds; }
   function sNow() { return SS.clock && SS.clock.mode === "audio" ? sAudio.currentTime : (performance.now() - SS.clock.t0) / 1000; }
-  function sStop() { SS.playing = false; SS.clock = null; sAudio.pause(); cancelAnimationFrame(SS.raf); }
+  function sStop() { SS.playing = false; SS.want = false; SS.clock = null; sAudio.pause(); cancelAnimationFrame(SS.raf); }
   function sPlay() {
     if (!SAMPLES.length) return;
+    if (SS.want) { SS.want = false; renderSample(); return; }          // pressed again while loading: cancel
     if (SS.playing) { sStop(); renderSample(); return; }
+    if (!SS.ok && !SS.failed) {                                         // still on its way: start when it arrives
+      SS.want = true;
+      $("s-status").textContent = "Getting the voice… it starts as soon as it arrives.";
+      renderSample();
+      return;
+    }
     if (SS.t >= sDur() - 0.05) SS.t = 0;
     audio.pause(); EARS.stop(); GAMEQ.stop(); gameStop(); vStop();
     SS.playing = true;
@@ -1583,7 +1614,9 @@
       SS.clock = { mode: "audio" };
       sAudio.currentTime = SS.t;
       var p = sAudio.play();
-      if (p && p.catch) p.catch(function () { SS.clock = { mode: "sim", t0: performance.now() - SS.t * 1000 }; });
+      if (p && p.catch) p.catch(function () {                          // the browser wants a fresh click
+        sStop(); $("s-status").textContent = "Press Play to hear the voice."; renderSample();
+      });
     } else {
       SS.clock = { mode: "sim", t0: performance.now() - SS.t * 1000 };
     }
@@ -1611,7 +1644,7 @@
     if (!SAMPLES.length) return;
     var r = sRow(), L = r.live, t = SS.t, k = sStepAt(r, t), done = t >= L.seconds - 0.05;
     var nWords = L.words.filter(function (w) { return w[1] <= t; }).length;
-    $("play").textContent = SS.playing ? "Pause" : done ? "Play again" : t > 0 ? "Resume" : "Play voice";
+    $("play").textContent = SS.want ? "Loading…" : SS.playing ? "Pause" : done ? "Play again" : t > 0 ? "Resume" : "Play voice";
     $("play").disabled = false;
     $("end").disabled = done;
     $("progress").textContent = (t === 0 ? "Ready: " + mmss(L.seconds) + " of speech" : mmss(t) + " of " + mmss(L.seconds)) +
@@ -1897,7 +1930,7 @@
     $("truth-box").innerHTML = $("truth").checked ? '<div class="truth">Ground truth: <b>' + esc(c.truth) +
       "</b> - expected action <b>" + esc(c.expected) + "</b></div>" : "";
     $("next").disabled = S.k >= n || S.playing;
-    $("play").textContent = S.playing ? "Pause" : "Play call";
+    $("play").textContent = callWant === "play" ? "Loading…" : S.playing ? "Pause" : "Play call";
     $("play").disabled = !S.playing && S.k >= n;
     $("end").disabled = S.k >= n;
     renderTranscript();

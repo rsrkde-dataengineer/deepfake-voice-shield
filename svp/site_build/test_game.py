@@ -21,12 +21,14 @@ SITE, CODE, SHOTS = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
 SHOTS.mkdir(parents=True, exist_ok=True)
 EXPECTED_VOICES = int(sys.argv[4]) if len(sys.argv) > 4 else 103    # the audio files in Voice samples 3
 MOCK = """
-window.__pushed = []; window.__asked = [];
+window.__pushed = []; window.__asked = []; window.__media = [];
+(function () { var p = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function () { window.__media.push(this); return p.apply(this, arguments); }; })();
 window.google = { script: {
   get run() { var s, f; var r = { withSuccessHandler: function (fn) { s = fn; return r; },
     withFailureHandler: function (fn) { f = fn; return r; },
     getAudio: function (n) { window.__asked.push(n); setTimeout(function () {
-      var v = window.__B64[n]; v && v.indexOf('ERROR') !== 0 ? s(v) : f(new Error(v || 'missing')); }, 30); } };
+      var v = window.__B64[n]; v && v.indexOf('ERROR') !== 0 ? s(v) : f(new Error(v || 'missing')); }, window.__delay || 30); } };
     return r; },
   history: { push: function (st, p) { window.__pushed.push(p.page); }, setChangeHandler: function (fn) { window.__change = fn; } },
   url: { getLocation: function (cb) { cb({ parameter: {}, hash: '' }); } } } };
@@ -208,6 +210,16 @@ with sync_playwright() as p:
           f"Live Demo replay: plays through getAudio, listening at 2.5 s, scored by 6 s (t={t:.1f}s), words: '{words.splitlines()[-1][:40]}'")
     pg.screenshot(path=str(SHOTS / "demo_replay_playing.png"), full_page=True)
     pg.click("#play")
+    # Apps Script takes a second or more per audio file: Play pressed at once must wait and then play WITH sound
+    pg.evaluate("window.__delay = 2000; window.__media.forEach(a => a.pause()); window.__media = []")
+    j = next(k for k in range(len(rows)) if k not in picks and k != i + 1 and k > 20)
+    pg.click(f'#calls [data-si="{j}"] >> nth=0'); pg.click("#play"); pg.wait_for_timeout(200)
+    waiting = pg.inner_text("#play")
+    pg.wait_for_timeout(4000)
+    heard = pg.evaluate("window.__media.some(a => a.currentTime > 0.8 && !a.paused)")
+    check(waiting == "Loading…" and heard, f"Live Demo, slow network: Play at once waits ('{waiting}') and plays with sound: {heard}")
+    pg.click("#play"); pg.evaluate("window.__delay = 0")
+    pg.click(f'#calls [data-si="{i}"] >> nth=0'); pg.wait_for_timeout(100)
     pg.keyboard.press("ArrowRight"); pg.wait_for_timeout(100)
     check(pg.get_attribute("#calls .call-btn.active", "data-si") == str(i + 1), "Live Demo: the right arrow picks the next voice")
     text = pg.inner_text("#sample-view") + pg.inner_text("#calls")

@@ -106,7 +106,8 @@ and add `#demo` to the address. It runs offline, audio included.
 | `checkSetup` says an old version | An older copy of the folder is still the newest one: trash it and run `checkSetup` again |
 | "Drive folder ... not found" | The folder must be in My Drive of the account that owns the script, named exactly `Deepfake Voice Shield SVP` |
 | "... is missing from the Drive folder" | The upload isn't finished, or a file was converted: upload the folder again with Convert uploads off |
-| `no such file or directory: svp/unpack.sh` (or the `.enc` file) | You're on `main` or not in the repo's top folder: step 1, then `git branch --show-current` must say `agentic-shield` |
+| `no such file or directory: svp/unpack.sh` (or the `.enc` file) | You're on `main`, or inside `svp/` already (the prompt ends in `svp %`): there, run `zsh unpack.sh`; or `cd ..` first. `git branch --show-current` must say `agentic-shield` |
+| `fopen('/SVP_package.zip.enc')` ... No such file | An older `unpack.sh` run with `sh`: `git pull origin agentic-shield` (fixed), or run it with `zsh` |
 | `unpack.sh`: `bad decrypt` | Wrong passphrase (type it again), or an old package: `git pull origin agentic-shield` |
 | `unpack.sh`: `unknown option -pbkdf2` | Old macOS OpenSSL: `brew install openssl@3`, then in `svp/unpack.sh` change `/usr/bin/openssl` to `$(brew --prefix openssl@3)/bin/openssl` |
 | A voice doesn't play | Wait a few seconds and press Play again; if it still fails, check that its `lv_*.m4a` file is in the Drive folder |

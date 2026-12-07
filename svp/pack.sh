@@ -5,7 +5,7 @@
 #   zsh svp/pack.sh                    # then: git add svp/SVP_package.zip.enc && git commit && git push
 #   zsh svp/pack.sh --with-originals   # also the original recordings in "Voice samples 3" (about 66 MB)
 set -e
-HERE="${0:A:h}"
+HERE="$(cd "$(dirname "$0")" && pwd)"          # works from any folder
 OWN="${OWN:-$HOME/Downloads/Shield own voices}"
 SITE="$OWN/site/Deepfake Voice Shield SVP"
 [[ -f "$SITE/index.html" ]] || { echo "No site at $SITE: build it first (svp/README.md)"; exit 1; }

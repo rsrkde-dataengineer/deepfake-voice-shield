@@ -1,10 +1,11 @@
-"""Generate agentic/docs/Shield_phase1_architecture.drawio (3 pages) for the phase-1 design.
+"""Generate agentic/docs/Shield_phase1_architecture.drawio (4 pages) for the phase-1 design:
+1 flow (HLD), 2 LangGraph (LLD), 3 GCP GKE deployment, 4 models (ensemble, tuning, learning loops).
 
 Thresholds and outcomes are read from shield/policy.py and the IVR menu from shield/ivr.py, so the diagram matches the
 code. Plain Python (stdlib + the shield package).
 
     .venv/bin/python docs/build/drawio_gen.py
-    .venv/bin/python docs/build/render_drawio.py docs/Shield_phase1_architecture.drawio docs/img flow lld gke
+    .venv/bin/python docs/build/render_drawio.py docs/Shield_phase1_architecture.drawio docs/img flow lld gke models
 """
 from __future__ import annotations
 
@@ -480,7 +481,202 @@ def page_gke() -> Page:
     return p
 
 
-PAGES = [page_flow, page_lld, page_gke]
+# ---- page 4: the models in detail: scoring, tuning, learning loops ---------------------------------------------------
+# Measured numbers are from reports/eval.json (held-out LibriSpeech), the 103-voice run and the few-shot check of
+# 7 Dec 2026 (svp/voice_library.py, svp/fewshot_check.py) and the ensemble review (svp/jegan_*.py). Phone line = 8 kHz G.711.
+def page_models() -> Page:
+    P = policy
+    p = Page("models", "4 Models: ensemble, tuning, learning loops", 2000, 1530)
+    p.banner("Models in detail: how they score, how we tuned them, how they learn",
+             "Phase 1 runs Spectra-AASIST and NVIDIA TitaNet. The AASIST3 ensemble and the few-shot detector are "
+             "challengers: measured, not shipped. Numbers on the phone line (8 kHz G.711), on small sets made by the team.")
+    ml, rules = style("ml", 12), style("rules", 12)
+
+    def chain(x, y, w, items, h=56, gap=26):
+        ids = []
+        for i, (label, st) in enumerate(items):
+            ids.append(p.box(label, x, y + i * (h + gap), w, h, st))
+            if i:
+                p.edge(ids[-2], ids[-1])
+        return ids
+
+    # A: the champion
+    p.box("A &#183; Synthetic voice today (champion): Spectra-AASIST", 30, 100, 560, 500,
+          group_style(stroke="#2E7D32", fill="#F6FBF7", font="#2E7D32"))
+    chain(60, 145, 500, [
+        ("<b>Caller speech</b><br>" + small(f"16 kHz mono; decide from {P.MIN_SPEECH_SECONDS:.0f} s of speech"),
+         style("threat", 12)),
+        ("<b>~4 s windows</b><br>" + small("the whole sample, scored window by window"), rules),
+        ("<b>Spectra-AASIST</b> " + small("pinned revision eb65c26") + "<br>" + small("bona-fide logit per window"), ml),
+        ("<b>Mean logit &#8594; probability</b><br>" + small("p = sigmoid(&#8722;1.140625 &#8722; mean logit); "
+                                                              "0.5 = the model card's line"), rules),
+        ("<b>Policy bands</b> " + small("shield/policy.py") + "<br>" + small(
+            f"&#8805; {P.AI_VOICE_AT:.2f} AI_VOICE &#183; {P.UNSURE_AT:.2f}-{P.AI_VOICE_AT:.2f} UNSURE (listen longer) "
+            f"&#183; &lt; {P.UNSURE_AT:.2f} human &#8594; voiceprint"), rules),
+    ])
+    p.text(small("Held-out test-clean, phone: 0 of 120 real voices flagged, 82 of 82 fakes caught. Our 103 voices: "
+                 "80 of 98 AI voices caught, 0 of 4 real flagged.", "#2E7D32", 11), 60, 548, 500, 40)
+
+    # B: the ensemble challenger
+    p.box("B &#183; Ensemble in testing (challenger, shadow only): Spectra-AASIST + AASIST3", 620, 100, 760, 500,
+          group_style(stroke="#7B3FB5", fill="#FBF8FE", font="#7B3FB5"))
+    b1 = p.box("<b>Caller speech</b>", 640, 145, 400, 44, style("threat", 12))
+    b2 = p.box("<b>Windows 4.04 s, hop 2.02 s</b><br>" + small("RMS silence gate, then pre-emphasis"), 640, 215, 400,
+               56, rules)
+    b3a = p.box("<b>Spectra-AASIST</b><br>" + small("rev eb65c26 &#183; logit per window"), 640, 300, 190, 56, ml)
+    b3b = p.box("<b>Spectra-AASIST3</b><br>" + small("rev bc0ded8 &#183; logit per window"), 850, 300, 190, 56, ml)
+    b4a = p.box("<b>Worst window</b><br>" + small("lowest bona-fide logit"), 640, 385, 190, 50, rules)
+    b4b = p.box("<b>Worst window</b><br>" + small("lowest bona-fide logit"), 850, 385, 190, 50, rules)
+    b5 = p.box("<b>AI voice if min(worst&#8321;, worst&#8323;) &lt; line</b><br>" + small(
+        "one model is enough &#183; line 0 as published, &#8722;3.54 safe"), 640, 465, 400, 56, rules)
+    for a, b in ((b1, b2), (b3a, b4a), (b3b, b4b)):
+        p.edge(a, b)
+    p.edge(b2, b3a, exit=(0.25, 1), entry=(0.5, 0))
+    p.edge(b2, b3b, exit=(0.75, 1), entry=(0.5, 0))
+    p.edge(b4a, b5, exit=(0.5, 1), entry=(0.25, 0))
+    p.edge(b4b, b5, exit=(0.5, 1), entry=(0.75, 0))
+    p.box(table_html("Where to put the line", ["Detector · line", "Held-out real flagged", "AI caught"], [
+        ["Today &#183; 0.5", "0 of 240", "5 of 32 modern"],
+        ["Ensemble &#183; 0 (published)", "23 of 240", "32 of 32 modern"],
+        ["Ensemble &#183; &#8722;2.50 (1 %)", "1 of 240", "28 of 32 modern"],
+        ["Ensemble &#183; &#8722;3.54 (0 %)", "0 of 240", "18 of 32 modern"],
+        ["<b>Our 103 voices, phone:</b> today", "0 of 4", "80 of 98"],
+        ["ensemble &#183; 0", "1 of 4", "98 of 98"],
+        ["ensemble &#183; &#8722;3.54", "0 of 4", "86 of 98"],
+    ], ["46%", "28%", "26%"]), 1060, 140, 305, 330,
+        style("ext", 11, "fillColor=#FFFFFF;align=left;verticalAlign=top;spacing=8;arcSize=2;"))
+    p.text(small("Held-out real = 120 test-clean voices, clean and phone (240). Modern = 16 GPT, Gemini, Grok and "
+                 "app-clone clips &#215; 2 channels, the clips the design was tuned on (in-sample). AASIST3 is a "
+                 "pre-release model: Tech Coach approval needed.", "#7B3FB5", 11), 1060, 478, 305, 112, valign="top")
+
+    # C: the voiceprint
+    p.box("C &#183; Voiceprint: NVIDIA TitaNet-Large", 1410, 100, 560, 500,
+          group_style(stroke="#1A73E8", fill="#F6F9FE", font="#1A73E8"))
+    c1 = p.box("<b>Enrollment, once, with consent</b><br>" + small("one recording of the holder (10-30 s in our tests)"), 1440,
+               145, 230, 62, style("human", 12))
+    c2 = p.box("<b>TitaNet-Large</b><br>" + small("192-number voiceprint, stored encrypted"), 1440, 240, 230, 62, ml)
+    c3 = p.box("<b>Caller speech</b><br>" + small(f"only if spoof &lt; {P.AI_VOICE_AT:.0%}"), 1710, 145, 230, 62,
+               style("threat", 12))
+    c4 = p.box("<b>TitaNet-Large</b><br>" + small("the caller's voiceprint"), 1710, 240, 230, 62, ml)
+    c5 = p.box("<b>Cosine similarity</b>", 1575, 340, 230, 44, rules)
+    c6 = p.box(f"<b>&#8805; {P.MATCH_AT:.2f} MATCH &#183; {P.NOT_HOLDER_AT:.2f}-{P.MATCH_AT:.2f} WEAK &#183; "
+               f"&#8804; {P.NOT_HOLDER_AT:.2f} NOT_HOLDER</b><br>" + small("shield/policy.py"), 1440, 418, 500, 56, rules)
+    p.edge(c1, c2)
+    p.edge(c3, c4)
+    p.edge(c2, c5, exit=(0.5, 1), entry=(0.25, 0))
+    p.edge(c4, c5, exit=(0.5, 1), entry=(0.75, 0))
+    p.edge(c5, c6)
+    p.text(small("Set on dev-clean: same speaker &#8805; 0.74 (0.72 phone), other speakers &#8804; 0.51 (0.62 phone). "
+                 "Held-out test-clean, phone: equal error rate 0.7 %; 0 of 2,280 same-gender impostor pairs accepted "
+                 "(closest 0.64); 2 of 120 genuine clips below 0.70 get one identity question. A clone can match "
+                 "(97 % of clones did), which is why the synthetic check runs first.", "#1A73E8", 11),
+           1440, 490, 510, 100, valign="top")
+
+    # the tuning table
+    tune = [
+        ["Spectra-AASIST probability", "logit &#8594; probability mapping", "p = sigmoid(&#8722;1.140625 &#8722; mean "
+         "logit); 0.5 = model card line; revision pinned", "model card", "0 of 120 real flagged, 82 of 82 fakes",
+         "vshield/detectors.py"],
+        ["Synthetic-voice line (Calibrator)", "0.05 to 0.95 in 0.05 steps: the lowest line with &#8804; 1 % of real "
+         "voices flagged", "0.5 kept (0.4 proposed: no gain)", "dev-clean real", "0 % flagged, every known generator "
+         "caught", "shield_agents/learning.py (8-agent tag)"],
+        ["Policy bands", "an unsure band above the detector's line, so a borderline voice is heard again, not "
+         "escalated", f"AI_VOICE_AT {P.AI_VOICE_AT}, UNSURE_AT {P.UNSURE_AT}, MIN_SPEECH {P.MIN_SPEECH_SECONDS:.0f} s",
+         "7 demo calls &#215; 3 IVR paths", "21 of 21 same action; 657 replay steps match the table",
+         "agentic/shield/policy.py"],
+        ["Voiceprint lines", "same- vs other-speaker score ranges, clean and phone line",
+         f"MATCH_AT {P.MATCH_AT}, NOT_HOLDER_AT {P.NOT_HOLDER_AT}", "dev-clean (same &#8805; 0.72, other &#8804; 0.62 "
+         "on the phone)", "EER 0.7 %, 0 of 2,280 impostors, 2 of 120 genuine below 0.70", "scripts/evaluate.py"],
+        ["Ensemble: how windows combine", "10 ways: mean, worst, 2nd-worst per model; worst of both; mean of both; "
+         "per-window average (worst, mean)", "worst window, either model (the published design)", "dev-clean, "
+         "test-clean, 16 modern clips", "worst window and 'either model' add the most phone false alarms",
+         "svp/jegan_sweep.py"],
+        ["Ensemble: the line", "0, &#8722;0.5, &#8722;1.0, &#8722;1.14, &#8722;1.5, &#8722;2.0; then fixed at 0, 1, 2, "
+         "5 % of dev real voices flagged", "&#8722;3.54 (0 %) safe; &#8722;2.50 (1 %); 0 published",
+         "dev-clean real (240)", "at 0: 19 of 120 real phone clips flagged; at &#8722;3.54: 0 of 240", "svp/jegan_tradeoff.py"],
+        ["Ensemble: windows", "ported exactly: 4.04 s windows, 2.02 s hop, RMS gate, pre-emphasis after the gate",
+         "as published", "-", "reproduced the team's sheet; one real clip sits on the line", "svp/jegan_ensemble_check.py"],
+        ["Few-shot head", "frozen XLS-R 300M, layers 4-8 averaged; mean + std per 4 s window (&#8804; 12); standard "
+         "scaler + logistic regression", "C = 0.05 (strong regularisation), balanced classes", "dev-clean (200 real "
+         "+ fakes) + our AI voices", "unseen tools 97 of 98; false alarms 5-8 of 120 + 1-2 of our 4",
+         "svp/fewshot_check.py"],
+        ["Live replay", "when to decide", "first decision at 4 s, every 2 s after, up to 45 s", "-",
+         "103 voices; final within 2 points of the Evidence page but one", "svp/voice_timeline.py"],
+        ["Product fusion (Streamlit)", "weighted log-odds of 7 signals", "GAIN 1.4, BIAS &#8722;0.2, confidence "
+         "&#931;w/3.5; bands 40 / 80 (raised from 75)", "7 calls", "7 verified outcomes (pytest)", "vshield/fusion.py"],
+    ]
+    p.box(table_html("Hyper-parameter tuning: set on dev-clean, measured on held-out test-clean, through the phone line",
+                     ["Parameter", "What we searched", "Chosen", "Set on", "Held-out result", "Code"], tune,
+                     ["13%", "25%", "20%", "12%", "18%", "12%"]),
+          30, 625, 1940, 320, style("ext", 11, "fillColor=#FFFFFF;align=left;verticalAlign=top;spacing=10;arcSize=1;"))
+
+    # the learning loops (LY = their top)
+    LY = 970
+    p.box("Loop 1 &#183; Synthetic voice: few-shot detector (tested 7 Dec 2026, not shipped)", 30, LY, 940, 360,
+          group_style(stroke="#B26A00", fill="#FFFBF5", font="#B26A00"))
+    steps = [("<b>New AI voices</b><br>" + small("red team, fraud cases, new tool releases"), style("threat", 11)),
+             ("<b>Label, group by voice</b><br>" + small("a voice is never in train and test"), rules),
+             ("<b>Frozen XLS-R 300M</b><br>" + small("features per 4 s window, phone line"), ml),
+             ("<b>Train a small head</b><br>" + small("logistic regression, seconds"), ml),
+             ("<b>Test</b><br>" + small("leave one tool out; 5 folds by voice; held-out real voices"), rules),
+             ("<b>Gate</b><br>" + small("&#8804; 1 % real flagged &#183; no regression &#183; 7 use cases &#183; "
+                                        "Tech Coach"), style("rules", 11, f"strokeColor={RED};")),
+             ("<b>Shadow, then promote</b><br>" + small("Cloud Deploy: shadow &#8594; 5 % &#8594; 100 %"),
+              style("work", 11))]
+    ids = []
+    for i, (label, st) in enumerate(steps):
+        row, col = divmod(i, 4)
+        x = 50 + col * 230 if row == 0 else 50 + (3 - col) * 230
+        ids.append(p.box(label, x, LY + 40 + row * 110, 200, 72, st))
+        if i:
+            p.edge(ids[-2], ids[-1])
+    p.edge(ids[-1], ids[0], "next new tool", st=DASHED, exit=(0.5, 1), entry=(0.5, 1),
+           pts=[(380, LY + 236), (150, LY + 236)])
+    p.box(f'<b>Result:</b> caught 97 of 98 voices from tools it never saw (98 of 98 from tools it had seen). '
+          f'<b><font color="{RED}">But</font></b> it flagged 5-8 of 120 held-out real readers and 1-2 of our 4 real '
+          "recordings (the human conversation scored 0.996): <b>the gate fails, not shipped.</b> Missing: real "
+          "conversational phone audio. Next: 30-50 consented phone calls as the real-voice set, then re-run.",
+          50, LY + 262, 910, 80, style("ext", 11, "fillColor=#FFFFFF;align=left;spacingLeft=10;"))
+
+    # loop 2: voiceprint one-shot (left column down, right column up)
+    p.box("Loop 2 &#183; Voiceprint: one-shot enrollment, lines re-checked", 1000, LY, 470, 360,
+          group_style(stroke="#1A73E8", fill="#F6F9FE", font="#1A73E8"))
+    v = chain(1020, LY + 40, 200, [
+        ("<b>Enroll once</b><br>" + small("with consent; no retraining"), style("human", 11)),
+        ("<b>Verify every call</b><br>" + small("cosine vs the voiceprint"), ml),
+        ("<b>Outcomes</b><br>" + small("verified, push answered, fraud case"), rules),
+    ], h=62, gap=40)
+    apply_ = p.box("<b>Apply</b><br>" + small("new lines; refresh the voiceprint from clean, human, verified audio "
+                                              "(proposed)"), 1250, LY + 40, 200, 62, style("rules", 11, "dashed=1;"))
+    sign = p.box("<b>Sign-off</b><br>" + small("model-risk owner"), 1250, LY + 142, 200, 62, style("human", 11))
+    cal = p.box("<b>Calibrator</b><br>" + small("re-check 0.70 / 0.55 on new genuine and impostor pairs"), 1250,
+                LY + 244, 200, 62, rules)
+    p.edge(v[2], cal, exit=(1, 0.5), entry=(0, 0.5))
+    p.edge(cal, sign)
+    p.edge(sign, apply_)
+    p.edge(apply_, v[1], "next calls", st=DASHED, exit=(0, 0.5), entry=(1, 0.5), pts=[(1235, LY + 71),
+                                                                                       (1235, LY + 173)])
+    p.text(small("Never refresh from a flagged or unsure call: that would let a clone poison the voiceprint.",
+                 "#1A73E8", 11), 1020, LY + 318, 440, 36, valign="top")
+
+    # loop 3: weekly governance
+    p.box("Loop 3 &#183; Every week (built: tag agentic-8-agent-snapshot)", 1500, LY, 470, 360,
+          group_style(stroke=RED, fill="#FFF7F7", font=RED))
+    chain(1520, LY + 40, 430, [
+        ("<b>Outcome Collector</b> " + small("labels each decision with what happened"), rules),
+        ("<b>Calibrator</b> " + small("lines within the 1 % false-alarm budget"), rules),
+        ("<b>Red Team</b> " + small("catch rate per tool; known gaps"), rules),
+        ("<b>Model Steward</b> " + small("champion vs challenger, held-out only"), rules),
+        ("<b>Sign-off</b> " + small("people approve; nothing changes by itself"), style("human", 11)),
+    ], h=38, gap=18)
+    p.text(small("Today's decision: keep the champion; the ensemble runs in shadow.", RED, 11), 1520, LY + 320, 430, 30)
+
+    p.legend(30, LY + 380, ["ml", "rules", "human", "threat", "work", "ext"], cols=6)
+    p.principle(LY + 474)
+    return p
+
+
+PAGES = [page_flow, page_lld, page_gke, page_models]
 
 
 def main() -> None:

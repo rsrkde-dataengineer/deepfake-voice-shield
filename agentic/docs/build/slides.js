@@ -1,4 +1,5 @@
-// Two slides for phase 1: the design, and the evidence + roadmap. Same dark look as the SVP opener.
+// Three slides for phase 1: the design, the evidence + roadmap, and the models (ensemble, tuning, learning loops).
+// Same dark look as the SVP opener.
 //   cd agentic/docs/build && node slides.js        (demo numbers come from ../Shield_phase1.xlsx's source: data/ivr_samples.json)
 const fs = require("fs");
 const path = require("path");
@@ -154,10 +155,114 @@ function slide2(pres) {
     + "the ensemble is the first phase-3 challenger and why VERIFY uses the owner's phone, not the voice.");
 }
 
+// ---- slide 3: the models, how we tuned them, the learning loops -------------------------------------------------
+// Measured on the phone line (8 kHz G.711). Sources: reports/eval.json (held-out LibriSpeech); the 103-voice run and the
+// few-shot check of 7 Dec 2026 (svp/voice_library.py, svp/fewshot_check.py); the ensemble review (svp/jegan_*.py).
+// The detailed design is page 4 of ../Shield_phase1_architecture.drawio (drawio_gen.py page_models).
+function slide3(pres) {
+  const s = pres.addSlide();
+  s.background = { color: INK };
+  kicker(s, "PHASE 1 · MODELS, TUNING, LEARNING LOOPS");
+  txt(s, [{ text: "How the models decide, " }, { text: "and how they learn", options: { color: RED2 } }],
+    { x: M, y: 0.74, w: R - M, h: 0.6, fontSize: 28, bold: true, color: WHITE });
+
+  const y0 = 1.8, w1 = 3.3, w2 = 4.5, gap = 0.25;
+  const c1 = M, c2 = c1 + w1 + gap, c3 = c2 + w2 + gap, w3 = R - c3;
+  const head = (t, x, w) => txt(s, t, { x, y: 1.5, w, h: 0.25, fontSize: 10, bold: true, color: GRAY, charSpacing: 2 });
+  const card = (x, y, w, h, color, name) => s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x, y, w, h, rectRadius: 0.08,
+    fill: { color: CARD }, line: { color, width: 1 }, objectName: name });
+
+  // column 1: how the ensemble works (4 steps), then the voiceprint
+  head("HOW THE ENSEMBLE WORKS", c1, w1);
+  [["Slice into 4 s windows", "2 s apart; silence dropped first"],
+   ["Both detectors score each", "Spectra-AASIST + AASIST3"],
+   ["Keep the worst window", "one fake-sounding moment is enough"],
+   ["Either below the line: AI", "the line is the tuned threshold"]].forEach(([t, b], i) => {
+    const y = y0 + i * 0.72;
+    card(c1, y, w1, 0.6, BLUE, `step-${i + 1}`);
+    s.addText(String(i + 1), { shape: pres.shapes.OVAL, x: c1 + 0.12, y: y + 0.14, w: 0.32, h: 0.32, fill: { color: BLUE },
+      color: INK, fontSize: 12, bold: true, align: "center", valign: "middle", margin: 0, fontFace: "Arial" });
+    txt(s, t, { x: c1 + 0.56, y: y + 0.07, w: w1 - 0.64, h: 0.25, fontSize: 12, bold: true, color: WHITE });
+    txt(s, b, { x: c1 + 0.56, y: y + 0.33, w: w1 - 0.64, h: 0.22, fontSize: 10, color: SOFT });
+    if (i) arrow(s, pres, c1 + w1 / 2, y - 0.12, c1 + w1 / 2, y, { color: BLUE, width: 1.25 });
+  });
+  box(s, pres, c1, 4.72, w1, 1.03, "Plus: TitaNet voiceprint",
+    "NVIDIA's speaker model: is it the account holder? Compares the voice with the one recording on file; a match at 0.70 or more.",
+    { line: { color: BLUE, width: 1 }, bodyOpts: { fontSize: 10.5 } });
+
+  // column 2: the hyper-parameters we tuned
+  head("HYPER-PARAMETER TUNING", c2, w2);
+  const th = (t) => ({ text: t, options: { bold: true, color: GRAY, fill: { color: CARD } } });
+  const tuned = [
+    ["How windows combine", "10 ways: mean, worst, 2nd-worst; each model or both", "Worst window, either model"],
+    ["Ensemble line", "6 lines, then fixed at 0, 1, 2 and 5 % of real voices flagged", "−3.54: 0 of 240 real voices flagged"],
+    ["AI-voice line", "0.05 to 0.95, at most 1 % of real voices flagged", "0.5 kept; AI at 70 %, not sure 50–70 %"],
+    ["Voiceprint line", "same vs other speakers, clean and phone line", "Match ≥ 0.70: 0 of 2,280 impostors pass"],
+    ["Few-shot head", "XLS-R layers 4–8, 4 s windows, C = 0.05", "Trains in seconds on our samples"],
+  ].map(([k, tried, chosen]) => [{ text: k, options: { bold: true, color: WHITE } }, { text: tried },
+    { text: chosen, options: { color: WHITE } }]);
+  s.addTable([[th("Knob"), th("What we tried"), th("Chosen")], ...tuned], { x: c2, y: y0, w: w2, colW: [1.1, 1.85, 1.55],
+    fontFace: "Arial", fontSize: 9.5, color: SOFT, border: { type: "solid", pt: 0.5, color: "3A3A38" },
+    rowH: [0.3, 0.52, 0.52, 0.52, 0.52, 0.52], valign: "middle", margin: [2, 5, 2, 5] });
+  card(c2, 4.95, w2, 0.8, RED, "tuning-rule");
+  txt(s, [{ text: "The rule: ", options: { bold: true, color: WHITE } },
+    { text: "set on one set of voices (dev-clean), measured on voices it never saw (test-clean), through an 8 kHz phone " +
+            "line. Real callers come first: a setting that flags them doesn't ship." }],
+    { x: c2 + 0.14, y: 5.03, w: w2 - 0.28, h: 0.66, fontSize: 10.5, color: SOFT, valign: "middle" });
+
+  // column 3: the few-shot learning loops
+  head("FEW-SHOT LEARNING LOOPS", c3, w3);
+  box(s, pres, c3, y0, w3, 1.78, "Synthetic voice", [
+    { text: "A small classifier on frozen XLS-R features, trained on our AI samples in seconds.",
+      options: { breakLine: true, paraSpaceAfter: 4 } },
+    { text: "Caught ", options: { bold: true, color: GREEN } },
+    { text: "97 of 98, even from tools it never saw.", options: { breakLine: true, paraSpaceAfter: 4 } },
+    { text: "But ", options: { bold: true, color: RED2 } },
+    { text: "it flagged 5–8 of 120 real readers and 1–2 of our 4 real voices.", options: { breakLine: true, paraSpaceAfter: 4 } },
+    { text: "Not shipped: ", options: { bold: true, color: WHITE } }, { text: "next, retrain with consented real phone calls." },
+  ], { tag: "TESTED", tagColor: AMBER, line: { color: AMBER, width: 1 }, bodyOpts: { fontSize: 10.5 } });
+  box(s, pres, c3, 3.7, w3, 1.4, "TitaNet voiceprint", [
+    { text: "One-shot by design: one recording on file is the voiceprint; a new customer needs no retraining.",
+      options: { breakLine: true, paraSpaceAfter: 4 } },
+    { text: "Loop: ", options: { bold: true, color: WHITE } },
+    { text: "re-check the 0.70 line weekly; refresh the voiceprint after verified calls (proposed)." },
+  ], { tag: "IN USE", tagColor: GREEN, line: { color: GREEN, width: 1 }, bodyOpts: { fontSize: 10.5 } });
+  card(c3, 5.22, w3, 0.53, RED, "weekly-loop");
+  txt(s, [{ text: "Every week: ", options: { bold: true, color: WHITE } },
+    { text: "outcomes → calibrate → red team → challenger in shadow → people approve" }],
+    { x: c3 + 0.14, y: 5.26, w: w3 - 0.28, h: 0.45, fontSize: 10, color: SOFT, valign: "middle" });
+
+  // the numbers, then the limits
+  const tiles = [["80/98", "AI voices caught today · 0 of 4 real flagged", WHITE],
+                 ["98/98", "ensemble · but 1 of 4 real voices flagged", AMBER],
+                 ["86/98", "ensemble at the safe line · 0 of 4 real flagged", GREEN],
+                 ["97/98", "few-shot, unseen tools · false alarms too high", AMBER]];
+  const tw = (R - M - 3 * 0.2) / 4;
+  tiles.forEach(([n, label, col], i) => {
+    const x = M + i * (tw + 0.2);
+    card(x, 5.95, tw, 0.62, "3A3A38", `tile-${i + 1}`);
+    txt(s, n, { x: x + 0.14, y: 5.99, w: 1.1, h: 0.54, fontSize: 20, bold: true, color: col, valign: "middle" });
+    txt(s, label, { x: x + 1.22, y: 5.99, w: tw - 1.32, h: 0.54, fontSize: 9.5, color: SOFT, valign: "middle" });
+  });
+  txt(s, "Phone line (8 kHz G.711), the 103 voices we collected: 98 AI from 8 tools, 4 real. Small sets made by our team; " +
+    "read speech in the held-out tests. Not production accuracy.", { x: M, y: 6.72, w: R - M, h: 0.3, fontSize: 10,
+    color: GRAY });
+  s.addNotes("Two models do the listening. Spectra-AASIST asks: is this a real human voice? NVIDIA TitaNet asks: is it "
+    + "the account holder? The ensemble we are testing adds a second detector, AASIST3: the call is cut into 4-second "
+    + "windows, both detectors score every window, and one fake-sounding window is enough. It catches all 98 AI voices "
+    + "we collected, but it also flagged one of our four real recordings, so it runs in shadow until we have real phone "
+    + "calls to set its line. Every threshold was set on one set of voices and measured on voices it never saw, through "
+    + "a phone line. Few-shot: a small classifier trained on our own samples caught 97 of 98 even from tools it had "
+    + "never seen, but it flagged too many real people, so we did not ship it. TitaNet is one-shot by design: one "
+    + "recording on file is the voiceprint. Details: page 4 of the architecture diagram.");
+}
+
 const pres = new pptxgen();
 pres.layout = "LAYOUT_WIDE";
 pres.title = "Deepfake Voice Shield phase 1";
 pres.theme = { headFontFace: "Arial", bodyFontFace: "Arial" };
-if (process.env.ONLY !== "2") slide1(pres);
-if (process.env.ONLY !== "1") slide2(pres);
+const only = (n) => !process.env.ONLY || process.env.ONLY.split(",").includes(String(n));   // ONLY=3 builds slide 3 alone
+if (only(1)) slide1(pres);
+if (only(2)) slide2(pres);
+if (only(3)) slide3(pres);
 pres.writeFile({ fileName: OUT }).then(() => console.log("wrote", OUT));

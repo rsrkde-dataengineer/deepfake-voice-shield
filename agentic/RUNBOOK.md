@@ -126,7 +126,7 @@ Re-score the stored samples after changing audio or the sample length:
 ```bash
 .venv/bin/python docs/build/drawio_gen.py                       # docs/Shield_phase1_architecture.drawio
 uv run --no-project --with playwright python docs/build/render_drawio.py \
-    docs/Shield_phase1_architecture.drawio docs/img flow lld gke     # PNGs (needs Chrome)
+    docs/Shield_phase1_architecture.drawio docs/img flow lld gke models   # PNGs (needs Chrome)
 .venv/bin/python docs/build/excel_gen.py                         # docs/Shield_phase1.xlsx
 (cd docs/build && npm ci && node slides.js)           # docs/Shield_phase1_slides.pptx
 ```

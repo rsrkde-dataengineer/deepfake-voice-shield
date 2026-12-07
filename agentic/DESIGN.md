@@ -2,9 +2,9 @@
 
 > **Models measure. Rules decide. The LLM explains. People approve.**
 
-Diagrams: `docs/Shield_phase1_architecture.drawio` (1 flow, 2 LangGraph, 3 GCP GKE), PNGs in `docs/img/`.
-Agents, decision table and the three paths as a workbook: `docs/Shield_phase1.xlsx`. Two slides:
-`docs/Shield_phase1_slides.pptx`.
+Diagrams: `docs/Shield_phase1_architecture.drawio` (1 flow, 2 LangGraph, 3 GCP GKE, 4 models: ensemble, tuning,
+learning loops), PNGs in `docs/img/`. Agents, decision table and the three paths as a workbook:
+`docs/Shield_phase1.xlsx`. Three slides (design, evidence, models): `docs/Shield_phase1_slides.pptx`.
 
 ## 1. Scope
 

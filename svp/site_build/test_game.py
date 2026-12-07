@@ -9,6 +9,7 @@ real Code.gs.
     python test_game.py <site folder> <Code.gs> <screenshots dir> [expected voices]
 """
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -18,7 +19,7 @@ from playwright.sync_api import sync_playwright
 
 SITE, CODE, SHOTS = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
 SHOTS.mkdir(parents=True, exist_ok=True)
-EXPECTED_VOICES = int(sys.argv[4]) if len(sys.argv) > 4 else 74     # the audio files in Voice samples 2
+EXPECTED_VOICES = int(sys.argv[4]) if len(sys.argv) > 4 else 103    # the audio files in Voice samples 3
 MOCK = """
 window.__pushed = []; window.__asked = [];
 window.google = { script: {
@@ -40,7 +41,7 @@ def check(cond, msg):
 
 
 out = Path(tempfile.mkdtemp()) / "served.json"
-print(subprocess.run(["node", str(Path(__file__).with_name("run_codegs.js")), str(CODE), str(SITE), str(out), "game", "ears", "same", "about",
+print(subprocess.run(["node", str(Path(__file__).with_name("run_codegs.js")), str(CODE), str(SITE), str(out), "game", "ears", "same", "about", "demo",
                       "evidence"],
                      check=True, capture_output=True, text=True).stdout.strip())
 served = json.loads(out.read_text())
@@ -119,17 +120,18 @@ with sync_playwright() as p:
     rows = pg.evaluate("DATA.library.all.rows")
     voices = pg.locator("#lib-run table.voices tbody tr")
     check(voices.count() == len(rows) == EXPECTED_VOICES, f"Evidence: {voices.count()} voices listed "
-                                                         f"(expected {EXPECTED_VOICES}, the files in Voice samples 2)")
+                                                         f"(expected {EXPECTED_VOICES}, the files in Voice samples 3)")
     missing = [r["file"] for r in rows if served["audio"].get(r["file"], "ERROR").startswith("ERROR")]
     check(not missing, f"Code.gs serves the clip of every voice ({len(rows) - len(missing)} of {len(rows)}; missing "
                        f"{missing[:3]})")
     for k in pg.locator("#lib-run .kpi").all():
         print("      ", " | ".join(k.inner_text().split("\n")))
     before = len(pg.evaluate("window.__asked"))
+    pause_icon = pg.evaluate("DATA.icons.pause")
     for f in [rows[0]["file"], next(r["file"] for r in rows if r["file"].startswith("v2_")), rows[-1]["file"]]:
         pg.click(f'[data-vplay="{f}"]'); pg.wait_for_timeout(600)
         fetched, btn = f in pg.evaluate("window.__asked"), pg.locator(f'[data-vplay="{f}"]')
-        failed, state = "err" in (btn.get_attribute("class") or ""), "playing" if "pause" in btn.inner_html() else "loaded"
+        failed, state = "err" in (btn.get_attribute("class") or ""), "playing" if pause_icon in btn.inner_html() else "loaded"
         check(fetched and not failed, f"Evidence: plays {f} through Code.gs getAudio ({state})")
     check(len(pg.evaluate("window.__asked")) > before, "Evidence: the play buttons fetch audio")
     ai = [r for r in rows if r["truth"] == "ai"]
@@ -147,6 +149,72 @@ with sync_playwright() as p:
     text = pg.inner_text("#lib-run")
     check(not any(n in text for n in ("Pavithra", "Pooja", "Jegan")), "Evidence: no teammate is named")
     pg.screenshot(path=str(SHOTS / "evidence.png"), full_page=True)
+    k = next(i for i, r in enumerate(rows) if r["maker"] == "Grok voice")
+    pg.click(f'[data-sample="{k}"]'); pg.wait_for_timeout(300)
+    vis = pg.evaluate("[...document.querySelectorAll('.page')].filter(p => !p.hidden).map(p => p.id).join()")
+    check(vis == "page-demo" and pg.inner_text("#s-meta").startswith("Grok voice 1"),
+          f"Evidence 'Screen it in the Live Demo' opens that voice ({pg.inner_text('#s-meta')[:30]})")
+
+    # Live Demo, Voice samples tab: every voice replayed like a call (svp/voice_timeline.py): the models every 2 s on the
+    # audio heard so far, the phase-1 decision at each step (agentic/shield/policy.py), the words as they are spoken
+    page_file.write_text(served["pages"]["demo"]); pg.goto(page_file.as_uri()); pg.wait_for_timeout(500)
+    tabs = pg.locator("#call-groups [data-group]")
+    check(tabs.count() == 3 and tabs.nth(2).inner_text() == f"Voice samples ({EXPECTED_VOICES})",
+          f"Live Demo: 3 tabs ({' | '.join(t.inner_text() for t in tabs.all())})")
+    pg.click('#call-groups [data-group="samples"]'); pg.wait_for_timeout(200)
+    listed = set(pg.eval_on_selector_all("#calls [data-si]", "bs => bs.map(b => b.dataset.si)"))
+    check(len(listed) == EXPECTED_VOICES and pg.is_visible("#sample-view") and not pg.is_visible("#call-view")
+          and not pg.is_visible("#next") and pg.is_visible("#play"),
+          f"Live Demo: Voice samples lists {len(listed)} voices; the replay view and its controls show")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("policy", Path(__file__).resolve().parents[2] / "agentic" / "shield" / "policy.py")
+    policy = importlib.util.module_from_spec(spec); spec.loader.exec_module(policy)
+    steps = [(r, s) for r in rows for s in r["live"]["steps"]]
+    wrong = [r["file"] for r, s in steps if s["outcome"] != policy.decide(s["p"], s["sim"], seconds=s["t"])["outcome"]]
+    check(not wrong, f"Live Demo: every step's decision is the phase-1 decision table's ({len(steps) - len(wrong)} of {len(steps)} steps)")
+    check(not [r for r in rows if r["truth"] == "ai" and r["live"]["steps"][-1]["action"] == "PROCEED"],
+          "Live Demo: no AI voice ends with PROCEED")
+    check(all(r["live"]["steps"][0]["t"] >= 4 or r["live"]["seconds"] < 4 for r in rows), "Live Demo: Shield first scores at 4 s")
+    names = re.compile(r"Pavithra|Pooja|Jegan|Rajkumar", re.I)
+    check(not [r for r in rows if names.search(json.dumps(r["live"]["words"]) + json.dumps(r["live"]["segments"]))],
+          "Live Demo: no teammate is named in any transcript")
+    with_words = sum(bool(r["live"]["words"]) for r in rows)
+    check(with_words >= len(rows) - 2, f"Live Demo: {with_words} of {len(rows)} voices have a transcript")
+    pick_files = [p["file"] for p in pg.evaluate("DATA.library.all.picks")]
+    picks = [next(i for i, r in enumerate(rows) if r["file"] == f) for f in pick_files]
+    check(2 <= len(picks) <= 5, f"Live Demo: {len(picks)} demo picks listed first")
+    label = {"ESCALATE": "Escalate to Fraud", "VERIFY": "Verify", "PROCEED": "Proceed", "CONSENT": "Consent first"}
+    for i in picks:
+        r, f = rows[i], rows[i]["live"]["steps"][-1]
+        pg.click(f'#calls [data-si="{i}"] >> nth=0'); pg.wait_for_timeout(150)
+        waiting = "Waiting for the caller" in pg.inner_text("#s-decision")
+        pg.click("#end"); pg.wait_for_timeout(150)
+        card, truth = pg.inner_text("#s-decision"), pg.inner_text("#s-truth")
+        ok = waiting and label[f["action"]] in card and f["label"] in card and "Truth:" in truth
+        check(ok and pg.is_visible("#s-pick"), f"Demo pick {i + 1}: {pg.inner_text('#s-meta')[:40]} -> {f['action']} "
+                                               f"({f['label']}, {f['p']:.0%} synthetic)")
+        pg.screenshot(path=str(SHOTS / f"demo_pick_{i + 1}.png"), full_page=True)
+    # play one voice for real: audio through Code.gs, words appear, Shield scores from 4 s
+    i = picks[0]
+    pg.click(f'#calls [data-si="{i}"] >> nth=0'); pg.wait_for_timeout(150)
+    pg.click("#play"); pg.wait_for_timeout(2500)
+    early = pg.inner_text("#s-decision")
+    pg.wait_for_timeout(3500)
+    later, words = pg.inner_text("#s-decision"), pg.inner_text("#s-transcript")
+    prog = pg.inner_text("#progress")
+    t = int(prog.split(" of ")[0].split(":")[0]) * 60 + int(prog.split(" of ")[0].split(":")[1]) if " of " in prog else 0
+    check(rows[i]["live"]["audio"] in pg.evaluate("window.__asked") and t > 4 and "Listening" in early
+          and "Listening" not in later and len(words.split()) > 5,
+          f"Live Demo replay: plays through getAudio, listening at 2.5 s, scored by 6 s (t={t:.1f}s), words: '{words.splitlines()[-1][:40]}'")
+    pg.screenshot(path=str(SHOTS / "demo_replay_playing.png"), full_page=True)
+    pg.click("#play")
+    pg.keyboard.press("ArrowRight"); pg.wait_for_timeout(100)
+    check(pg.get_attribute("#calls .call-btn.active", "data-si") == str(i + 1), "Live Demo: the right arrow picks the next voice")
+    text = pg.inner_text("#sample-view") + pg.inner_text("#calls")
+    check(not names.search(text), "Live Demo voice samples: no teammate is named on screen")
+    pg.click('#call-groups [data-group="cases"]'); pg.wait_for_timeout(200)
+    check(pg.is_visible("#call-view") and not pg.is_visible("#sample-view") and pg.is_visible("#next")
+          and pg.inner_text("#play") == "Play call", "Live Demo: back to Use cases shows the call replay")
 
     # Test your ears: unchanged (six callers, one round, no maker badge)
     page_file.write_text(served["pages"]["ears"]); pg.goto(page_file.as_uri()); pg.wait_for_timeout(500)
@@ -172,6 +240,11 @@ with sync_playwright() as p:
     over = pg.evaluate("document.documentElement.scrollWidth - window.innerWidth")
     check(over <= 0, f"Evidence at phone width: horizontal overflow {over}px")
     pg.screenshot(path=str(SHOTS / "evidence_phone.png"), full_page=False)
+    page_file.write_text(served["pages"]["demo"]); pg.goto(page_file.as_uri()); pg.wait_for_timeout(500)
+    pg.click('#call-groups [data-group="samples"]'); pg.wait_for_timeout(200)
+    over = pg.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+    check(over <= 0, f"Live Demo voice samples at phone width: horizontal overflow {over}px")
+    pg.screenshot(path=str(SHOTS / "demo_samples_phone.png"), full_page=True)
     b.close()
 
 check(not errors, f"no page errors {errors[:3]}")

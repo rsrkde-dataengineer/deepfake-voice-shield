@@ -30,7 +30,7 @@ This is a separate project with its own Drive folder, "Deepfake Voice Shield SVP
 3. **script.google.com → New project.** Rename it "Deepfake Voice Shield SVP". Replace everything in `Code.gs` with
    `web_app/Code.gs` (the same file is in the package at `site/Code.gs`). Save.
 4. Choose **checkSetup** in the function list and click **Run**. Allow access the first time. The log shows today's site
-   version and the audio files (**93** since the Evidence page plays every voice in Voice samples 2).
+   version and the audio files (**225**: every voice in Voice samples 3, for the Evidence page and the Live Demo replay). Step-by-step for the office Mac: `OFFICE_MAC.md`.
 5. **Deploy → New deployment →** gear icon → **Web app**. Execute as: **Me**. Who has access: **Anyone within your
    organization**. Deploy.
 6. Copy the `/exec` link and add **`?page=same`**: it opens on the game. Other pages: `?page=game`, `?page=evidence`,
@@ -63,13 +63,15 @@ zsh ~/Downloads/"Shield own voices"/run_all.sh     # calls -> model scores -> ga
 | `score_game.py` | Scores the game clips with both models and writes the game data |
 | `test_pavithra_voices.py` | Checks a person's real voice against their clones: voiceprint and deepfake detector, clean and phone line |
 | `jegan_*.py` | Checks Jegan's Spectra-AASIST + AASIST3 detector against our held-out sets |
-| `voice_library.py [--fresh]` | Scores every voice in `~/Downloads/Voice samples 2` (Shield today, the AASIST3 ensemble, TitaNet; clean and phone line), writes the Game clips and a clip per voice for the Evidence page. `--fresh` re-scores everything and cross-checks against the product's detector |
-| `site_build/test_game.py` | End-to-end test through the real `Code.gs`: Game, Evidence (every voice playable), Test your ears, Real or clone? |
+| `voice_library.py [--fresh]` | Scores every voice in `~/Downloads/Voice samples 3` (Shield today, the AASIST3 ensemble, TitaNet; clean and phone line), writes the Game clips and a clip per voice for the Evidence page. `--fresh` re-scores everything and cross-checks against the product's detector |
+| `voice_timeline.py [--fresh]` | The Live Demo's Voice samples tab: for every voice, the models every 2 s on the audio heard so far (phone line), the phase-1 decision at each step (`agentic/shield/policy.py`), and the words with their times (NVIDIA Parakeet). Writes `voice_timeline.json` and an `lv_*.m4a` per voice |
+| `fewshot_check.py` | Can a small detector trained on our own samples catch AI voices? Frozen XLS-R features + logistic regression, tested on a tool it has never seen (leave one maker out) and on held-out real voices. Writes `fewshot_check.md` |
+| `site_build/test_game.py` | End-to-end test through the real `Code.gs`: Game, Evidence (every voice playable), Live Demo voice replay, Test your ears, Real or clone? |
 
 After a rebuild, pack and encrypt the package with the team passphrase (it asks twice), then commit it:
 
 ```bash
 zsh svp/pack.sh                      # site (every voice clip), Code.gs, slides, results -> svp/SVP_package.zip.enc
-zsh svp/pack.sh --with-originals     # also the original recordings in "Voice samples 2" (about 63 MB more)
+zsh svp/pack.sh --with-originals     # also the original recordings in "Voice samples 3" (about 66 MB more)
 git add svp/SVP_package.zip.enc && git commit -m "SVP: new package" && git push
 ```

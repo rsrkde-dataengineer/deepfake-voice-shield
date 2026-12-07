@@ -1,4 +1,4 @@
-"""Voice library for the SVP site's Game tab: every clip in "Voice samples 2", scored by Shield's models.
+"""Voice library for the SVP site's Game tab: every clip in "Voice samples 3", scored by Shield's models.
 
 For every clip, clean and through the simulated 8 kHz G.711 phone line:
   - Shield today: Spectra-AASIST, mean bona fide logit, model-card threshold (vshield.detectors) -> p(synthetic)
@@ -42,7 +42,7 @@ from vshield.session import DATA, load_call  # noqa: E402
 from jegan_ensemble_check import jegan_windows, load_v3, preemph, shield_today  # noqa: E402
 from own_calls import read_any, tidy  # noqa: E402
 
-SAMPLES = Path("/Users/shivashankar/Downloads/Voice samples 2")
+SAMPLES = Path("/Users/shivashankar/Downloads/Voice samples 3")      # Voice samples 2 + 29 voices from Grok's gallery
 OWN = Path("/Users/shivashankar/Downloads/Shield own voices")
 SITE, WORK = OWN / "site" / "Deepfake Voice Shield SVP", OWN / "work"
 CACHE, LIBRARY = OWN / "voice_library_scores.json", OWN / "library.json"
@@ -56,7 +56,7 @@ MAKERS = {
     "gpt": ("ChatGPT voice", "OpenAI's voice mode"),
     "gemini": ("Gemini", "Google's Gemini app voice"),
     "aistudio": ("Gemini TTS", "Google AI Studio text-to-speech"),
-    "grok": ("Grok voice", "xAI's voice mode"),
+    "grok": ("Grok voice", "xAI's Grok voices"),
     "qwen": QWEN,
     "app_clone": ("Voice-cloning app", "a consumer voice-cloning app (name not recorded)"),
     "notebooklm": ("Unconfirmed", "looks like a NotebookLM Audio Overview; source not recorded"),
@@ -66,12 +66,17 @@ MAKERS = {
 }
 
 
+GROK_GALLERY = ["altair", "ara", "atlas", "aurora", "carina", "castor", "celeste", "cosmo", "eve", "helios", "helix",
+                "iris", "kepler", "leo", "liora", "lumen", "luna", "lux", "naksh", "orion", "perseus", "rex", "rigel",
+                "sal", "sirius", "ursa", "zagan", "zenith"]
+
+
 def entry(path, maker, truth, who="", holder=None, clip_id=None):
     return {"path": path, "maker": maker, "truth": truth, "who": who, "holder": holder, "id": clip_id}
 
 
 def manifest() -> list[dict]:
-    """Every clip in Voice samples 2. truth: real | ai | unknown. id: set for clips used in the Game."""
+    """Every clip in Voice samples 3 (= Voice samples 2 + the Grok gallery). truth: real | ai | unknown. id: Game clips."""
     m = [
         entry("genuine voice - pavi.mp3", "human", "real", "Pavithra (teammate), 31 s recording: her voiceprint on file"),
         entry("Original voice - pavi.ogg", "human", "real", "Pavithra (teammate), a voice note", "pavithra", "lib_pavithra"),
@@ -100,6 +105,10 @@ def manifest() -> list[dict]:
         m.append(entry(f"aistudio/{f.name}", "aistudio", "ai", "AI voice", None, "lib_aistudio_1" if i == 0 else None))
     m.append(entry("grok 1 like human.mp3", "grok", "ai", "AI voice, asked to sound human", None, "lib_grok_1"))
     m.append(entry("grok 2 like human.mp3", "grok", "ai", "AI voice, asked to sound human", None, "lib_grok_2"))
+    for name in GROK_GALLERY:                      # Voice samples 3: one short clip per Grok voice, named after it
+        m.append(entry(f"{name}.mp3" if name != "zenith" else "grok/zenith.mp3", "grok", "ai",
+                       f"Grok voice '{name.capitalize()}'"))
+    m.append(entry("f3a2142c-fea7-47c7-9fdb-937a0c9e2767.mp3", "grok", "ai", "AI voice"))
     qwen_game = {"qwen2/turn_02_customer (1).wav": "lib_qwen_customer", "qwen/turn_13_agent_sarah.wav": "lib_qwen_sarah",
                  "test_voice_new/qwen_1.wav": "lib_qwen_1"}
     for folder in ("qwen", "qwen2", "test_voice_new"):

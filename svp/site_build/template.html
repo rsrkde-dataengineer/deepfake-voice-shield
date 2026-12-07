@@ -257,6 +257,25 @@
   .groups { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin-bottom: 16px; border-radius: 10px;
     background: rgba(127,127,127,0.14); }
   .groups:empty { display: none; }
+  .groups.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .groups.three button { font-size: 0.8rem; padding: 7px 4px; }
+  /* Voice samples tab: one row per voice, grouped by maker; the dot is Shield's action */
+  .calls.samples { max-height: 64vh; overflow-y: auto; padding-right: 4px; }
+  .sgroup { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink2);
+    margin: 10px 8px 2px; }
+  .sgroup:first-child { margin-top: 0; }
+  .call-btn .sdot { flex: 0 0 10px; height: 10px; border-radius: 50%; }
+  .call-btn small { display: block; font-weight: 400; color: var(--muted); font-size: 0.78rem; }
+  .slegend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.78rem; color: var(--ink2); margin: 0 8px 8px; }
+  .slegend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+  .controls.solo { grid-template-columns: 1fr 44px; }
+  .s-transcript { height: 250px; }
+  .s-transcript .w { transition: opacity .15s; }
+  .s-pick { margin: -6px 0 14px; padding: 9px 12px; border-radius: 10px; border: 1px solid rgba(250,178,25,0.55);
+    background: rgba(250,178,25,0.10); font-size: 0.9rem; }
+  .sgroup.picks { color: var(--brand); }
+  .s-note { margin-top: 10px; padding: 9px 12px; border-radius: 8px; background: rgba(42,120,214,0.10); font-size: 0.88rem; }
+  .s-first { font-size: 0.85rem; font-weight: 650; margin: 2px 0 4px; }
   .groups button { border: 0; background: transparent; border-radius: 7px; padding: 8px 6px; font: inherit; font-weight: 650;
     font-size: 0.86rem; line-height: 1.2; color: var(--ink2); cursor: pointer; }
   .groups button:hover { color: var(--ink); }
@@ -393,23 +412,50 @@
   <div class="layout">
     <aside>
       <div class="groups" id="call-groups" role="tablist" aria-label="Which calls"></div>
-      <h4>Incoming call</h4>
+      <h4 id="calls-h">Incoming call</h4>
       <div class="calls" id="calls"></div>
-      <div class="controls">
-        <button class="btn primary" id="next" title="Play the next turn (right arrow)">Next turn</button>
+      <div class="controls" id="controls">
+        <button class="btn primary call-only" id="next" title="Play the next turn (right arrow)">Next turn</button>
         <button class="btn" id="play" title="Play the rest of the call (space)">Play call</button>
-        <button class="btn" id="reset" title="Restart this call" aria-label="Restart this call">&#8634;</button>
+        <button class="btn" id="reset" title="Restart" aria-label="Restart">&#8634;</button>
       </div>
       <button class="btn linkbtn" id="end">Jump to the result</button>
       <div class="progress" id="progress"></div>
-      <label class="toggle"><input type="checkbox" id="hear" checked> Hear each turn</label>
-      <div class="small status" id="audio-status"></div>
-      <label class="toggle"><input type="checkbox" id="truth"> Reveal ground truth</label>
-      <div id="truth-box"></div>
-      <div class="small" id="voices" style="margin-top:12px"></div>
-      <div class="small keys"><kbd>Space</kbd> play or pause &nbsp; <kbd>&rarr;</kbd> next turn</div>
+      <div class="call-only">
+        <label class="toggle"><input type="checkbox" id="hear" checked> Hear each turn</label>
+        <div class="small status" id="audio-status"></div>
+        <label class="toggle"><input type="checkbox" id="truth"> Reveal ground truth</label>
+        <div id="truth-box"></div>
+        <div class="small" id="voices" style="margin-top:12px"></div>
+        <div class="small keys"><kbd>Space</kbd> play or pause &nbsp; <kbd>&rarr;</kbd> next turn</div>
+      </div>
+      <div class="sample-only" hidden>
+        <div class="small status" id="s-status"></div>
+        <div class="small keys"><kbd>Space</kbd> play or pause &nbsp; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> previous or
+          next voice</div>
+      </div>
     </aside>
     <main class="demo-main">
+      <div id="sample-view" hidden>
+        <div class="replay-note"><span class="pill">Voice samples</span><span><b>Pick a voice on the left and press
+          Play.</b> Shield listens the way it does in the IVR: every 2 seconds its models score everything heard so far,
+          and the decision updates. A replay of the models' real outputs on this audio, through a phone line.</span></div>
+        <p class="title">Deepfake Voice <span>Shield</span> &middot; IVR screening</p>
+        <p class="sub" id="s-meta"></p>
+        <p class="summary" id="s-summary"></p>
+        <div class="s-pick" id="s-pick" hidden></div>
+        <div class="cols">
+          <section>
+            <h5>Live transcript</h5>
+            <div class="transcript s-transcript" id="s-transcript"></div>
+            <h5>Risk over the clip</h5>
+            <div class="chart" id="s-chart"></div>
+            <div id="s-truth"></div>
+          </section>
+          <section id="s-decision"></section>
+        </div>
+      </div>
+      <div id="call-view">
       <div class="replay-note"><span class="pill">Live demo</span><span><b>Pick a call on the left and press Play call</b>
         (or Next turn). You hear the call and watch Shield update the risk, the reasons and the next step at every turn:
         a replay of the engine's real decisions, with real voices.</span></div>
@@ -433,6 +479,7 @@
         <button class="tab" data-tab="evidence">Model evidence</button>
       </div>
       <div id="tab-body"></div>
+      </div>
     </main>
   </div>
 </div>
@@ -520,7 +567,7 @@
   function show(name, push) {
     if (PAGES.indexOf(name) < 0) name = "about";
     if (name === CUR) return;
-    if (CUR === "demo") { stopAll(); render(); }
+    if (CUR === "demo") { stopAll(); sStop(); if (S.samples) renderSample(); else render(); }
     if (CUR === "ears") EARS.stop();
     if (CUR === "game") GAMEQ.stop();
     if (CUR === "same") gameStop();
@@ -550,7 +597,9 @@
     var go = e.target.closest("[data-go]");
     if (go) { show(go.getAttribute("data-go"), true); if (go.getAttribute("data-go") === "demo") nudgePlay(); return; }
     var cl = e.target.closest("[data-call]");
-    if (cl) { selectCall(callIndex(cl.getAttribute("data-call"))); show("demo", true); nudgePlay(); }
+    if (cl) { selectCall(callIndex(cl.getAttribute("data-call"))); show("demo", true); nudgePlay(); return; }
+    var sm = e.target.closest("[data-sample]");
+    if (sm) { show("demo", true); selectSample(+sm.getAttribute("data-sample")); }
   });
 
   // =========================================================================================================
@@ -913,7 +962,9 @@
         return '<tr class="' + (res[2] ? "missed" : "") + '"><td><button class="vplay" data-vplay="' + esc(r.file) +
           '" aria-label="Play">' + icon(r.file === vCur && !vAudio.paused ? "pause" : "play_arrow") + '</button></td><td><div class="vname">' +
           esc(r.maker) + " " + x[1] + (r.inGame ? ' <span class="small" style="color:' + MUTED + '">· in the Game</span>' : "") +
-          '</div><div class="small">' + esc(r.who) + " · " + r.seconds.toFixed(0) + ' s</div></td><td class="nw">' +
+          '</div><div class="small">' + esc(r.who) + " · " + r.seconds.toFixed(0) + " s" +
+          (SAMPLES.indexOf(r) >= 0 ? ' · <button class="linkish" data-sample="' + SAMPLES.indexOf(r) + '">Screen it in the Live Demo</button>' : "") +
+          '</div></td><td class="nw">' +
           (r.truth === "ai" ? "AI" : r.truth === "real" ? "Real" : "Unknown") + '</td><td class="r">' + pct(c.p) +
           (c.today ? " &middot; AI" : "") + '</td><td class="r">' + pct(c.ensSpoof) + (c.ens ? " &middot; AI" : "") +
           '</td><td class="r">' + (r.sim !== undefined ? r.sim.toFixed(2) + (r.match ? " match" : r.sim > 0.55 ? " close" : " not her") : "–") +
@@ -1421,25 +1472,281 @@
   }
   function toEnd() { stopAll(); S.k = call().turns.length; render(); }
   function reset() { stopAll(); S.k = 0; render(); }
-  function selectCall(i) { stopAll(); S.ci = i; S.k = 0; loadAudio(i); renderCalls(); render(); }
+  function selectCall(i) {
+    stopAll(); sStop(); S.samples = false; S.ci = i; S.k = 0; setView(); loadAudio(i); renderCalls(); render();
+  }
 
-  // Two separate sets in the sidebar: our teammate's own calls (real voice + clone), and the use-case calls
+  // Sets in the sidebar: our teammate's own calls (real voice + clone), the use-case calls, and every voice sample
   function groupOf(i) { return /^team_/.test(DATA.calls[i].id) ? "team" : "cases"; }
   function firstIn(g) { for (var i = 0; i < DATA.calls.length; i++) if (groupOf(i) === g) return i; return 0; }
   function renderCalls() {
-    var g = groupOf(S.ci), n = 0, teamCount = DATA.calls.filter(function (c, i) { return groupOf(i) === "team"; }).length,
-      split = teamCount > 0 && teamCount < DATA.calls.length;
-    $("call-groups").innerHTML = split ? [["team", (teamName() || "Team") + "'s demo"],
-      ["cases", "Use cases (" + (DATA.calls.length - teamCount) + ")"]].map(function (t) {
-        return '<button role="tab" aria-selected="' + (t[0] === g) + '" class="' + (t[0] === g ? "active" : "") +
-          '" data-group="' + t[0] + '">' + esc(t[1]) + "</button>";
-      }).join("") : "";
+    var g = S.samples ? "samples" : groupOf(S.ci), n = 0,
+      teamCount = DATA.calls.filter(function (c, i) { return groupOf(i) === "team"; }).length, groups = [];
+    if (teamCount) groups.push(["team", (teamName() || "Team") + "'s demo"]);
+    if (teamCount < DATA.calls.length) groups.push(["cases", "Use cases (" + (DATA.calls.length - teamCount) + ")"]);
+    if (SAMPLES.length) groups.push(["samples", "Voice samples (" + SAMPLES.length + ")"]);
+    $("call-groups").className = "groups" + (groups.length > 2 ? " three" : "");
+    $("call-groups").innerHTML = groups.length > 1 ? groups.map(function (t) {
+      return '<button role="tab" aria-selected="' + (t[0] === g) + '" class="' + (t[0] === g ? "active" : "") +
+        '" data-group="' + t[0] + '">' + esc(t[1]) + "</button>";
+    }).join("") : "";
+    $("calls-h").textContent = S.samples ? "Incoming voice" : "Incoming call";
+    $("calls").className = "calls" + (S.samples ? " samples" : "");
+    if (S.samples) { renderSampleList(); return; }
     $("calls").innerHTML = DATA.calls.map(function (c, i) {
-      if (split && groupOf(i) !== g) return "";
+      if (groups.length > 1 && groupOf(i) !== g) return "";
       n++;
       return '<button class="call-btn' + (i === S.ci ? " active" : "") + '" data-i="' + i + '"><span class="num">' +
         n + "</span><span>" + esc(c.title) + "</span></button>";
     }).join("");
+  }
+
+  // ---- Voice samples: every voice we collected, replayed like a call ----
+  // row.live (svp/voice_timeline.py): Shield's models on the audio heard so far, every 2 s, the phase-1 decision at each
+  // step (agentic/shield/policy.py) and every word with its time (NVIDIA Parakeet). The page replays them with the audio.
+  var LIB_ALL = DATA.library && DATA.library.all ? DATA.library.all : { rows: [] };
+  var SAMPLES = LIB_ALL.rows.filter(function (r) { return r.live; });
+  var SNAME = (function () {
+    var seen = {};
+    return SAMPLES.map(function (r) { seen[r.maker] = (seen[r.maker] || 0) + 1; return r.maker + " " + seen[r.maker]; });
+  })();
+  var PICKS = (LIB_ALL.picks || []).map(function (p) {
+    for (var i = 0; i < SAMPLES.length; i++) if (SAMPLES[i].file === p.file) return { i: i, note: p.note };
+    return null;
+  }).filter(Boolean);
+  var IVR_ACTION = { ESCALATE: [CRITICAL, "⛔", "Escalate to Fraud"], VERIFY: [WARNING, "⚠️", "Verify"],
+    PROCEED: [GOOD, "✅", "Proceed"], CONSENT: [INFO, "🤖", "Consent first"], LISTEN: [MUTED, "👂", "Listening"] };
+  var sAudio = new Audio(), SS = { t: 0, playing: false, clock: null, raf: 0, ok: false, key: "" };
+  sAudio.preload = "auto";
+  S.samples = false; S.si = 0;
+
+  function sRow() { return SAMPLES[S.si]; }
+  function sFinal(r) { return r.live.steps[r.live.steps.length - 1]; }
+  function setView() {
+    $("call-view").hidden = S.samples; $("sample-view").hidden = !S.samples;
+    Array.prototype.forEach.call(document.querySelectorAll("#page-demo .call-only"), function (e) { e.hidden = S.samples; });
+    Array.prototype.forEach.call(document.querySelectorAll("#page-demo .sample-only"), function (e) { e.hidden = !S.samples; });
+    $("controls").classList.toggle("solo", S.samples);
+  }
+  function truthWord(r) { return r.truth === "ai" ? "AI voice" : r.truth === "real" ? "Real human" : "Source not confirmed"; }
+  function sampleBtn(i) {
+    var r = SAMPLES[i], a = IVR_ACTION[sFinal(r).action];
+    return '<button class="call-btn' + (i === S.si ? " active" : "") + '" data-si="' + i + '"><span class="sdot" style="background:' +
+      a[0] + '" title="' + esc(a[2]) + '"></span><span>' + esc(SNAME[i]) + "<small>" + esc(truthWord(r)) + " &middot; " +
+      r.live.seconds.toFixed(0) + " s" + (r.inGame ? " &middot; in the Game" : "") + "</small></span></button>";
+  }
+  function renderSampleList() {
+    var last = null, count = {};
+    SAMPLES.forEach(function (r) { var a = sFinal(r).action; count[a] = (count[a] || 0) + 1; });
+    var h = ['<div class="slegend">' + ["ESCALATE", "VERIFY", "PROCEED", "CONSENT"].filter(function (a) { return count[a]; }).map(function (a) {
+      return '<span><i style="background:' + IVR_ACTION[a][0] + '"></i>' + IVR_ACTION[a][2] + " " + count[a] + "</span>";
+    }).join("") + "</div>"];
+    if (PICKS.length) {
+      h.push('<div class="sgroup picks">&#9733; Demo picks &middot; ' + PICKS.length + "</div>");
+      PICKS.forEach(function (p) { h.push(sampleBtn(p.i)); });
+    }
+    SAMPLES.forEach(function (r, i) {
+      if (r.maker !== last) {
+        last = r.maker;
+        h.push('<div class="sgroup">' + esc(r.maker) + " &middot; " + SAMPLES.filter(function (x) { return x.maker === r.maker; }).length + "</div>");
+      }
+      h.push(sampleBtn(i));
+    });
+    $("calls").innerHTML = h.join("");
+    var a = $("calls").querySelector(".call-btn.active");
+    if (a) { var box = $("calls"); if (a.offsetTop < box.scrollTop || a.offsetTop > box.scrollTop + box.clientHeight - 40) box.scrollTop = a.offsetTop - 60; }
+  }
+  function selectSample(i) {
+    stopAll(); sStop();
+    S.samples = true; S.si = Math.max(0, Math.min(SAMPLES.length - 1, i)); SS.t = 0; SS.key = "";
+    setView(); renderCalls(); sLoad(S.si); renderSample();
+  }
+  function sLoad(i) {
+    SS.ok = false;
+    $("s-status").textContent = "Loading the voice…";
+    audioURL(SAMPLES[i].live.audio, function (url) { if (S.si === i) { sAudio.src = url; sAudio.load(); } },
+      function () { if (S.si === i) $("s-status").textContent = "Audio not found. The replay still works, without sound."; });
+  }
+  sAudio.addEventListener("canplay", function () {
+    if (!SS.ok) { SS.ok = true; $("s-status").textContent = "Real voice: the models' scores appear as it plays."; }
+  });
+  function sDur() { return sRow().live.seconds; }
+  function sNow() { return SS.clock && SS.clock.mode === "audio" ? sAudio.currentTime : (performance.now() - SS.clock.t0) / 1000; }
+  function sStop() { SS.playing = false; SS.clock = null; sAudio.pause(); cancelAnimationFrame(SS.raf); }
+  function sPlay() {
+    if (!SAMPLES.length) return;
+    if (SS.playing) { sStop(); renderSample(); return; }
+    if (SS.t >= sDur() - 0.05) SS.t = 0;
+    audio.pause(); EARS.stop(); GAMEQ.stop(); gameStop(); vStop();
+    SS.playing = true;
+    if (SS.ok) {
+      SS.clock = { mode: "audio" };
+      sAudio.currentTime = SS.t;
+      var p = sAudio.play();
+      if (p && p.catch) p.catch(function () { SS.clock = { mode: "sim", t0: performance.now() - SS.t * 1000 }; });
+    } else {
+      SS.clock = { mode: "sim", t0: performance.now() - SS.t * 1000 };
+    }
+    renderSample();
+    SS.raf = requestAnimationFrame(sTick);
+  }
+  function sTick() {
+    if (!SS.playing) return;
+    SS.t = Math.min(sDur(), sNow());
+    var done = SS.t >= sDur() - 0.05 || (SS.clock.mode === "audio" && sAudio.ended);
+    if (done) { sStop(); SS.t = sDur(); }
+    renderSample();
+    if (!done) SS.raf = requestAnimationFrame(sTick);
+  }
+  function sReset() { sStop(); SS.t = 0; SS.key = ""; renderSample(); }
+  function sEnd() { sStop(); SS.t = sDur(); renderSample(); }
+  function mmss(t) { t = Math.max(0, Math.floor(t || 0)); return Math.floor(t / 60) + ":" + ("0" + t % 60).slice(-2); }
+  function sStepAt(r, t) {
+    var k = -1;
+    r.live.steps.forEach(function (s, i) { if (s.t <= t + 1e-6) k = i; });
+    return k;
+  }
+
+  function renderSample() {
+    if (!SAMPLES.length) return;
+    var r = sRow(), L = r.live, t = SS.t, k = sStepAt(r, t), done = t >= L.seconds - 0.05;
+    var nWords = L.words.filter(function (w) { return w[1] <= t; }).length;
+    $("play").textContent = SS.playing ? "Pause" : done ? "Play again" : t > 0 ? "Resume" : "Play voice";
+    $("play").disabled = false;
+    $("end").disabled = done;
+    $("progress").textContent = (t === 0 ? "Ready: " + mmss(L.seconds) + " of speech" : mmss(t) + " of " + mmss(L.seconds)) +
+      (k >= 0 ? " · Shield has scored " + (k + 1) + " of " + L.steps.length + " times" : "");
+    var key = S.si + "|" + k + "|" + nWords + "|" + Math.floor(t * 4) + "|" + done;
+    if (key === SS.key) return;
+    var whole = SS.key.split("|")[0] !== String(S.si) || SS.key.split("|")[1] !== String(k) || SS.key.split("|")[4] !== String(done);
+    SS.key = key;
+    $("s-meta").textContent = SNAME[S.si] + " · " + truthWord(r) + " · " + L.seconds.toFixed(0) + " s" +
+      (L.cut ? " (first " + L.seconds.toFixed(0) + " s of " + L.full.toFixed(0) + ")" : "") + (r.inGame ? " · in the Game" : "");
+    $("s-summary").textContent = r.who + (r.makerWhat ? ". Made with " + r.maker + ": " + r.makerWhat + "." : ".");
+    var pick = PICKS.filter(function (p) { return p.i === S.si; })[0];
+    $("s-pick").hidden = !pick;
+    if (pick) $("s-pick").innerHTML = "<b>&#9733; Demo pick.</b> " + esc(pick.note);
+    renderSampleTranscript(r, t);
+    renderSampleChart(r, t, k);
+    if (whole) { renderSampleDecision(r, t, k); renderSampleTruth(r, done); }
+  }
+  function renderSampleTranscript(r, t) {
+    var L = r.live, segs = L.segments.length ? L.segments : (L.words.length ? [[L.words.map(function (w) { return w[0]; }).join(" "), L.words[0][1], L.words[L.words.length - 1][2]]] : []);
+    var shown = segs.filter(function (s) { return s[1] <= t; });
+    if (!shown.length) {
+      $("s-transcript").innerHTML = '<div class="ringing">' + (t > 0 ? "Caller speaking…" : "Press Play: the caller's voice " +
+        "plays and Shield scores it as it goes.") + "</div>";
+      return;
+    }
+    $("s-transcript").innerHTML = shown.map(function (s, i) {
+      var words = L.words.filter(function (w) { return w[1] >= s[1] - 0.01 && w[1] <= s[2] + 0.01 && w[1] <= t; })
+        .map(function (w) { return esc(w[0]); }).join(" ");
+      return '<div class="bubble caller' + (i === shown.length - 1 ? " latest" : "") + '"><div class="who">Caller &middot; ' +
+        s[1].toFixed(1) + "s</div>" + (words || "&hellip;") + "</div>";
+    }).reverse().join("");
+    $("s-transcript").scrollTop = 0;
+  }
+  function renderSampleChart(r, t, k) {
+    var L = r.live, P = LIB_ALL.policy, W = 640, H = 236, Lm = 44, Rm = 78, T = 12, B = 30, pw = W - Lm - Rm, ph = H - T - B;
+    function x(v) { return Lm + pw * v / Math.max(L.seconds, 0.1); }
+    function y(v) { return T + ph * (1 - v); }
+    var h = ['<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Synthetic-voice score over the clip">'];
+    [[0, P.unsure, GOOD, "human"], [P.unsure, P.ai, WARNING, "not sure"], [P.ai, 1, CRITICAL, "AI voice"]].forEach(function (b) {
+      h.push('<rect x="' + Lm + '" y="' + y(b[1]) + '" width="' + pw + '" height="' + (y(b[0]) - y(b[1])) + '" fill="' + b[2] +
+        '" opacity="0.07"/><text x="' + (W - Rm + 8) + '" y="' + ((y(b[0]) + y(b[1])) / 2 + 4) + '" font-size="12" fill="' + MUTED + '">' + b[3] + "</text>");
+    });
+    [0, 0.5, 1].forEach(function (v) {
+      h.push('<line x1="' + Lm + '" x2="' + (W - Rm) + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="' + MUTED + '" stroke-opacity="0.25"/>' +
+        '<text x="' + (Lm - 8) + '" y="' + (y(v) + 4) + '" font-size="12" text-anchor="end" fill="' + MUTED + '">' + v * 100 + "%</text>");
+    });
+    for (var s = 0; s <= L.seconds + 0.01; s += L.seconds > 25 ? 10 : 5) {
+      h.push('<text x="' + x(s) + '" y="' + (H - 10) + '" font-size="12" text-anchor="middle" fill="' + MUTED + '">' + s + "s</text>");
+    }
+    var pts = L.steps.slice(0, k + 1);
+    if (pts.length) {
+      h.push('<polyline fill="none" stroke="' + MUTED + '" stroke-width="1.5" stroke-dasharray="4 4" points="' +
+        pts.map(function (p) { return x(p.t) + "," + y(p.ens); }).join(" ") + '"/>');
+      h.push('<polyline fill="none" stroke="#7a7873" stroke-width="2" points="' +
+        pts.map(function (p) { return x(p.t) + "," + y(p.p); }).join(" ") + '"/>');
+      pts.forEach(function (p, i) {
+        h.push('<circle cx="' + x(p.t) + '" cy="' + y(p.p) + '" r="' + (i === pts.length - 1 ? 7 : 5) + '" fill="' +
+          IVR_ACTION[p.action][0] + '" stroke="#fff" stroke-width="2"><title>' + p.t.toFixed(0) + " s: " + pct(p.p) + " synthetic, " +
+          IVR_ACTION[p.action][2] + "</title></circle>");
+      });
+    }
+    if (t > 0) h.push('<line x1="' + x(t) + '" x2="' + x(t) + '" y1="' + T + '" y2="' + (T + ph) + '" style="stroke:var(--brand)" stroke-width="1.5"/>');
+    h.push("</svg>");
+    $("s-chart").innerHTML = h.join("") + '<div class="legend"><span><i style="background:#7a7873"></i>Shield today ' +
+      '(Spectra-AASIST): decides</span> &nbsp; <span><i style="background:' + MUTED + ';opacity:.6"></i>Upgraded detector ' +
+      "in testing (dashed): for comparison</span></div>";
+  }
+  function signalRow(label, score, val, reason, available) {
+    var lv = level(score), color = available === false ? MUTED : lv[0];
+    return '<div class="sig"><div class="sig-top"><span>' + esc(label) + "</span><span>" + esc(val) + "</span></div>" +
+      '<div class="track"><div style="width:' + (available === false ? 0 : score * 100) + "%;background:" + color + '"></div></div>' +
+      '<div class="why">' + esc(reason) + "</div></div>";
+  }
+  function renderSampleDecision(r, t, k) {
+    var L = r.live, P = LIB_ALL.policy, NEXT = LIB_ALL.nextStep || {}, h;
+    if (k < 0) {
+      h = '<div class="card"><div class="kicker">IVR screening &middot; synthetic voice</div><div class="risk-n" style="color:' +
+        MUTED + '">&ndash;</div><div class="verdict">' + (t > 0 ? "Listening…" : "Waiting for the caller") + "</div>" +
+        badge(IVR_ACTION.LISTEN[1] + " " + IVR_ACTION.LISTEN[2], MUTED) +
+        '<div class="action" style="border-color:' + MUTED + '">Help the caller, but hold any credits or changes: Shield ' +
+        "scores the voice once it has heard 4 seconds of speech (one detector window).</div></div>";
+      $("s-decision").innerHTML = h;
+      return;
+    }
+    var s = L.steps[k], a = IVR_ACTION[s.action], color = a[0], last = k === L.steps.length - 1;
+    var from = L.steps.length;                     // flagged as AI from this step to the end (a steady flag, not a blip)
+    while (from > 0 && L.steps[from - 1].action === "ESCALATE") from--;
+    var first = from < L.steps.length && from <= k ? L.steps[from] : null;
+    h = '<div class="card"><div class="kicker">IVR screening &middot; ' + (last ? "decision" : "so far") + " &middot; " +
+      s.t.toFixed(0) + " s heard</div>" +
+      '<div class="risk-n" style="color:' + color + '">' + pct(s.p) + '</div><div class="small">Spectra-AASIST, phone line</div>' +
+      '<div class="verdict">' + esc(s.label) + "</div>" + badge(a[1] + " " + a[2], color) +
+      (first ? '<div class="s-first" style="color:' + CRITICAL + '">Flagged as an AI voice after ' + first.t.toFixed(0) +
+        " seconds of speech</div>" : "") +
+      '<div class="meter"><div class="fill" style="width:' + (s.p * 100).toFixed(1) + "%;background:" + color + '"></div>' +
+      '<div class="tick" style="left:' + P.unsure * 100 + '%"></div><div class="tick" style="left:' + P.ai * 100 + '%"></div></div>' +
+      '<div class="scale"><span>0 &middot; human</span><span>' + P.unsure * 100 + " &middot; not sure</span><span>" + P.ai * 100 +
+      " &middot; AI voice &middot; 100</span></div>" +
+      '<div class="action" style="border-color:' + color + '">' + esc(NEXT[s.outcome] || "") + "</div></div>";
+    var why = ["Synthetic Voice Agent (Spectra-AASIST): " + pct(s.p) + " synthetic on the " + s.t.toFixed(0) + " s heard so far → " +
+      (s.p >= P.ai ? "AI voice" : s.p >= P.unsure ? "not sure" : "human voice")];
+    if (s.sim !== null && s.sim !== undefined) {
+      why.push("Similarity Agent (NVIDIA TitaNet): " + s.sim.toFixed(2) + " against the teammate's voiceprint → " +
+        (s.sim >= P.match ? "her voice" : s.sim > P.notHolder ? "close, not confirmed" : "not her voice"));
+    } else if (r.enroll) {
+      why.push("This is the recording the teammate's voiceprint was made from, so Shield does not compare it with itself");
+    } else if (s.p < P.ai) {
+      why.push("Similarity Agent (NVIDIA TitaNet): no voiceprint on file for this caller");
+    }
+    h += '<h5 style="margin-top:16px">Why</h5>' + why.map(function (w) { return '<div class="reason">&bull; ' + esc(w) + "</div>"; }).join("");
+    h += '<h5 style="margin-top:16px">Signals <span class="small" style="font-weight:400">(how strongly each one points to fraud)</span></h5>' +
+      signalRow("Synthetic voice detector (Shield today)", s.p, pct(s.p) + " · " + level(s.p)[1],
+        "Spectra-AASIST on everything heard so far. This is the score that decides.") +
+      signalRow("Upgraded detector (in testing)", s.ens, pct(s.ens) + (s.ensAI ? " · AI" : " · human"),
+        "Spectra-AASIST + AASIST3, worst 4-second window. Shown for comparison only: not in the product yet.") +
+      (s.sim !== null && s.sim !== undefined ? (function () {
+        var sc = Math.min(0.9, Math.max(0.1, 0.9 - 0.8 * (s.sim - P.notHolder) / (P.match - P.notHolder)));
+        return signalRow("Voiceprint mismatch", sc, s.sim.toFixed(2) + " similarity", "NVIDIA TitaNet against the teammate's voiceprint on file.");
+      })() : signalRow("Voiceprint mismatch", 0, "no voiceprint", "No voiceprint on file for this caller.", false)) +
+      '<div class="caption">Synthetic voice: Spectra-AASIST (lab260, rev eb65c26). Voiceprint: NVIDIA TitaNet-Large. Words: NVIDIA ' +
+      "Parakeet (parakeet-tdt-0.6b-v2). Every score was produced by these models ahead of time on this audio, through a " +
+      "simulated phone line, and is replayed here as the voice plays.</div>";
+    $("s-decision").innerHTML = h;
+  }
+  function renderSampleTruth(r, done) {
+    if (!done) { $("s-truth").innerHTML = ""; return; }
+    var f = sFinal(r), a = IVR_ACTION[f.action], res = libResult(r, { today: f.p >= LIB_ALL.policy.unsure, ens: f.ensAI });
+    var missed = r.truth === "ai" && f.p < LIB_ALL.policy.unsure;
+    $("s-truth").innerHTML = '<h5 style="margin-top:20px">Against the truth</h5><div class="card"><div class="reason"><b>Truth:</b> ' +
+      esc(truthWord(r)) + (r.truth === "ai" ? ", made with " + esc(r.maker) : "") + '</div><div class="reason"><b>Shield today:</b> ' +
+      '<span class="res" style="background:' + res[1] + '">' + esc(res[0]) + "</span></div>" +
+      (missed && f.action !== "PROCEED" ? '<div class="s-note">The detector missed this AI voice, yet Shield did not verify the ' +
+        "caller: without a voiceprint match the next step is <b>" + esc(a[2]) + "</b>, so no credits or changes go through on " +
+        "the voice alone.</div>" : "") + "</div>";
   }
   function renderTranscript() {
     var c = call(), turns = c.turns.slice(0, S.k);
@@ -1601,17 +1908,24 @@
 
   $("calls").addEventListener("click", function (e) {
     var b = e.target.closest(".call-btn");
-    if (b) selectCall(+b.getAttribute("data-i"));
+    if (!b) return;
+    if (b.hasAttribute("data-si")) selectSample(+b.getAttribute("data-si"));
+    else selectCall(+b.getAttribute("data-i"));
   });
   $("next").addEventListener("click", next);
-  $("play").addEventListener("click", function () { if (S.playing) { stopAll(); render(); } else play(); });
-  $("reset").addEventListener("click", reset);
-  $("end").addEventListener("click", toEnd);
+  $("play").addEventListener("click", function () {
+    if (S.samples) sPlay();
+    else if (S.playing) { stopAll(); render(); } else play();
+  });
+  $("reset").addEventListener("click", function () { if (S.samples) sReset(); else reset(); });
+  $("end").addEventListener("click", function () { if (S.samples) sEnd(); else toEnd(); });
   $("truth").addEventListener("change", render);
   $("hear").addEventListener("change", function () { if (!$("hear").checked) { stopAll(); render(); } });
   $("call-groups").addEventListener("click", function (e) {
-    var b = e.target.closest("[data-group]");
-    if (b && groupOf(S.ci) !== b.getAttribute("data-group")) selectCall(firstIn(b.getAttribute("data-group")));
+    var b = e.target.closest("[data-group]"), g = b && b.getAttribute("data-group");
+    if (!g) return;
+    if (g === "samples") { if (!S.samples) selectSample(S.si); }
+    else if (S.samples || groupOf(S.ci) !== g) selectCall(groupOf(S.ci) === g ? S.ci : firstIn(g));
   });
   $("tabs").addEventListener("click", function (e) {
     var b = e.target.closest(".tab");
@@ -1619,6 +1933,13 @@
   });
   document.addEventListener("keydown", function (e) {
     if (CUR !== "demo" || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (S.samples) {
+      if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); sPlay(); }
+      else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        e.preventDefault(); selectSample(S.si + (e.key === "ArrowRight" ? 1 : -1));
+      }
+      return;
+    }
     if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); $("play").click(); }
     else if (e.key === "ArrowRight") { e.preventDefault(); if (!$("next").disabled) next(); }
   });

@@ -226,12 +226,12 @@ def scoreboard(calls: list[dict]) -> list[list[str]]:
     ]
     if LIB_RESULTS.exists():
         rows = [r for r in csv.DictReader(open(LIB_RESULTS)) if r["truth"] == "ai"]
-        today = sum(float(r["today_p_clean"]) >= 0.5 for r in rows)
-        ens = sum(float(r["ens_min_clean"]) < 0 for r in rows)
+        today = sum(float(r["today_p_phone"]) >= 0.5 for r in rows)     # the phone line, like every other figure
+        ens = sum(float(r["ens_min_phone"]) < 0 for r in rows)
         tools = len({r["made_by"].replace(" voice clone", "") for r in rows})
         tiles.append([f"{today / len(rows):.0%} → {ens / len(rows):.0%}", "of the latest AI voices caught: today → upgraded",
-                      f"{len(rows)} voices from {tools} AI tools (ElevenLabs, ChatGPT, Gemini, Grok, Qwen, cloning apps): "
-                      f"{today} caught today, {ens} by the upgraded detector in testing."])
+                      f"{len(rows)} voices from {tools} AI tools (ElevenLabs, ChatGPT, Gemini, Grok, Qwen, cloning apps), "
+                      f"through a phone line: {today} caught today, {ens} by the upgraded detector in testing."])
     tiles += [
         [f"{same / n_real:.1%}", "of genuine customers recognised by voice",
          f"{same} of {n_real}; the other {n_real - same} would get one quick question."],
@@ -298,6 +298,59 @@ LIBRARY = Path(__file__).resolve().parents[1] / "library.json"   # Game tab: Voi
 LIB_RESULTS = Path(__file__).resolve().parents[1] / "voice_library_results.csv"   # the full table, same script
 
 
+POLICY = REPO / "agentic" / "shield" / "policy.py"   # the phase-1 decision table (models measure, rules decide)
+
+
+def screen_voices(library) -> None:
+    """Live Demo, "Voice samples" tab: each voice is screened like a caller's answer in the IVR, by the phase-1 decision
+    table. Spectra-AASIST on the phone line; the voiceprint only where one is on file (the teammate's voice note and her
+    clones). Adds row["ivr"] = the outcome, action, label, next step and the evidence lines, as policy.py writes them."""
+    if not library or "all" not in library or not POLICY.exists():
+        return
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("shield_policy", POLICY)
+    policy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(policy)
+    timeline = json.loads(TIMELINE.read_text()) if TIMELINE.exists() else {}
+    for r in library["all"]["rows"]:
+        d = policy.decide(r["phone"]["p"], r.get("sim"), seconds=r["seconds"])
+        r["ivr"] = {k: d[k] for k in ("outcome", "action", "label", "next_step")}
+        r["ivr"]["evidence"] = [e.replace(" -> ", " → ") for e in d["evidence"]]
+        r["enroll"] = "voiceprint on file" in r["who"]       # the recording the voiceprint was made from
+        live = timeline.get(r["file"].rsplit(".", 1)[0])
+        if live:                                             # the replay: models every 2 s + words (voice_timeline.py)
+            r["live"] = dict(live, words=[[no_names(w), s, e] for w, s, e in live["words"]],
+                             segments=[[no_names(x), s, e] for x, s, e in live["segments"]])
+    library["all"]["policy"] = {"ai": policy.AI_VOICE_AT, "unsure": policy.UNSURE_AT, "match": policy.MATCH_AT,
+                                "notHolder": policy.NOT_HOLDER_AT}
+    library["all"]["nextStep"] = {k: v[2] for k, v in policy.OUTCOMES.items()}
+    files = {r["file"] for r in library["all"]["rows"] if r.get("live")}
+    library["all"]["picks"] = [{"file": f, "note": n} for f, n in DEMO_PICKS if f in files]
+
+
+TIMELINE = LIBRARY.parent / "voice_timeline.json"
+NAMES = re.compile(r"\b(Pavithra|Pavi|Pooja|Jegan|Rajkumar|Raj)\b", re.I)   # teammates are not named on the site
+
+
+def no_names(text: str) -> str:
+    """Teammates' names out; Parakeet writes '&' (as in AT&T) as '⁇'."""
+    return NAMES.sub("[name]", text).replace("⁇", "&")
+
+
+# Demo picks for the business pitch: the Live Demo lists them first (file in the site folder, why it is worth showing).
+DEMO_PICKS = [
+    ("lib_pooja.m4a", "A real teammate. Her voice matches her voiceprint on file, so Shield verifies her: no extra "
+                      "questions, and no re-verification after a transfer."),
+    ("lib_elevenlabs_clone.m4a", "A clone of one of our own teammates, made with ElevenLabs from a short sample. Shield "
+                                 "flags the synthetic voice after 4 seconds of speech."),
+    ("lib_qwen_customer.m4a", "The threat in the brief: an AI customer negotiating a bill. Shield flags it after 4 "
+                              "seconds, before it has asked for anything."),
+    ("lib_pavithra_clone_2.m4a", "An AI clone of a teammate that fools today's deepfake detector. It still doesn't get "
+                                 "through: the voiceprint says it isn't her, so the agent sends a push to her phone "
+                                 "before any change."),
+]
+
+
 def encode_m4a(cid: str) -> Path:
     """New calls: AAC (.m4a) with macOS afconvert; the 7 original calls keep their existing .mp3 files."""
     import subprocess
@@ -317,10 +370,12 @@ def main():
         c["person"] = load_call(c["id"]).get("person")
     ev = evaluation()
     ears = quiz(calls, ev["decision"]["voiceprint_match"])
+    library = json.loads(LIBRARY.read_text()) if LIBRARY.exists() else None
+    screen_voices(library)
     data = {"calls": calls, "models": detectors.MODEL_NAMES, "content": content(), "money": money(), "evaluation": ev,
             "quiz": ears, "icons": json.loads(ICONS.read_text()),
             "game": json.loads(GAME.read_text()) if GAME.exists() else None,
-            "library": json.loads(LIBRARY.read_text()) if LIBRARY.exists() else None, "scoreboard": scoreboard(calls)}
+            "library": library, "scoreboard": scoreboard(calls)}
     data["content"]["DATA_ETHICS"] = (
         "Open and synthetic data, plus our own team: LibriSpeech readers (CC BY 4.0), Kokoro voices (Apache-2.0), and "
         "our teammates' real voices (Pavithra, Pooja, Rajkumar) and AI clones of Pavithra, Rajkumar and Jegan, recorded and "

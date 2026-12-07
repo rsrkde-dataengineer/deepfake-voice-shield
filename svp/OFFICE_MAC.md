@@ -42,6 +42,11 @@ the opening slides, `for_slides`, and the voice results.
 3. **New → Folder upload** → choose `~/Desktop/SVP_package/site/Deepfake Voice Shield SVP`. Wait until the upload
    panel says all 226 items are done. Don't rename the folder or the files.
 
+**Only the page changed?** (the audio is the same, for example the 7 Dec 17:06 fix that starts every voice with sound):
+unpack as in step 1, open the Drive folder **Deepfake Voice Shield SVP**, drag in just
+`~/Desktop/SVP_package/site/Deepfake Voice Shield SVP/index.html`, and if Drive asks, choose **Replace existing file**
+(keeping both is fine too: the script uses the newest copy). Then run `checkSetup` and check the version.
+
 ## 3. Apps Script
 
 **If the SVP web app is already deployed** (you have its `/exec` link): Code.gs has not changed, so there is nothing to
@@ -49,7 +54,7 @@ paste and nothing to redeploy. Open the project at script.google.com, choose **c
 **Execution log**. Expect:
 
 ```
-Site served: version 2026-12-07 16:36
+Site served: version 2026-12-07 17:06
 ...
 225 audio files. Setup OK: deploy it as a web app.
 ```

@@ -10,4 +10,4 @@ mkdir -p "$OUT"
 cd "$OUT" && unzip -oq SVP_package.zip && rm SVP_package.zip
 echo "Unpacked to $OUT:"
 ls "$OUT"
-echo "Next: upload \"$OUT/site/Deepfake Voice Shield SVP\" to Google Drive (see svp/README.md)."
+echo "Next: upload \"$OUT/site/Deepfake Voice Shield SVP\" to Google Drive (see OFFICE_MAC.md in that folder)."

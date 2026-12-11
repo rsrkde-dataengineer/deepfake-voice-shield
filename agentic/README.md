@@ -27,8 +27,7 @@ uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requi
 .venv/bin/python -m pytest -q                  # 49 tests
 ```
 
-**[RUNBOOK.md](RUNBOOK.md)** has setup, every command, the demo script, settings, live models and troubleshooting.
-**[DESIGN.md](DESIGN.md)** has the design: the three paths, agents, decision table, guardrails, LangGraph and GCP/GKE.
+The design docs, runbook, slides and diagrams are kept outside this repo.
 
 ## Files
 
@@ -45,7 +44,6 @@ shield/
   run.py            terminal runner
 ui/app.py           Streamlit view
 data/ivr_samples.json   real model scores for each demo call's first 15 s, 18 s and 30 s (scripts/score_ivr_samples.py)
-docs/               Shield_phase1_architecture.drawio, Shield_phase1.xlsx, Shield_phase1_slides.pptx, img/, build/
 studio.py, langgraph.json   LangGraph Studio
 ```
 

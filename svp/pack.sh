@@ -14,6 +14,7 @@ trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/site" "$TMP/results"
 cp -R "$SITE" "$TMP/site/"
 cp "$HERE/web_app/Code.gs" "$TMP/site/Code.gs"
+[[ -f "$HERE/OFFICE_MAC.md" ]] && cp "$HERE/OFFICE_MAC.md" "$TMP/"   # the office Mac guide travels in the package
 for f in SVP_README.md SVP_opening_slides.pptx; do [[ -f "$OWN/$f" ]] && cp "$OWN/$f" "$TMP/"; done
 [[ -d "$OWN/for_slides" ]] && cp -R "$OWN/for_slides" "$TMP/"
 cp "$OWN"/voice_library_results.{csv,md} "$TMP/results/" 2>/dev/null || true

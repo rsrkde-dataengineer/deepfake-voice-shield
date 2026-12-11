@@ -1,0 +1,7 @@
+{
+  "dependencies": ["."],
+  "graphs": {
+    "ivr_screen": "./studio.py:ivr_screen"
+  },
+  "env": ".env"
+}

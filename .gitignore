@@ -16,3 +16,47 @@ reference/
 
 # Submission materials (internal, kept out of the public repo)
 #submission/
+
+# SVP presentation: teammates' real voices and AI clones never go in this public repo (the scripts write them next
+# to themselves; the finished package travels privately as SVP_package.zip)
+svp/work/
+svp/data_own/
+svp/site/
+svp/for_slides/
+svp/slides_build/node_modules/
+svp/*.pptx
+svp/*.zip
+svp/*.wav
+svp/*.m4a
+svp/*.mp3
+svp/*.ogg
+svp/game.json
+svp/svp_facts.json
+svp/jegan_check_scores.json
+svp/*_report.md
+svp/jegan_review.md
+svp/results_*.txt
+
+# Agentic edition: local secrets and build output
+agentic/.env
+agentic/.langgraph_api/
+agentic/docs/build/node_modules/
+
+# Docs, decks, videos and Apps Script code stay out of the repo: it holds the Python and model code only.
+# The two READMEs stay. The encrypted SVP package and pack.sh / unpack.sh stay so the office Mac can pull the site.
+docs/
+submission/
+agentic/docs/
+agentic/DESIGN.md
+agentic/RUNBOOK.md
+svp/*.md
+svp/web_app/
+svp/site_build/
+svp/slides_build/
+svp/run_all.sh
+*.gs
+*.pptx
+*.xlsx
+*.drawio
+*.mp4
+*.pdf

@@ -1,0 +1,95 @@
+{
+  "sample_seconds": 15.0,
+  "models": {
+    "synthetic_voice": "Spectra-AASIST (lab260, rev eb65c26)",
+    "voiceprint": "NVIDIA TitaNet-Large (speakerverification_en_titanet_large)"
+  },
+  "date": "2026-12-07",
+  "calls": {
+    "genuine_customer": {
+      "seconds": 14.1,
+      "spoof_probability": 0.0216,
+      "voice_similarity": 0.8864,
+      "transcript": "Yes. Yes, many times. Well, well, that's honest- Very good, manage it as you will. What made the difference? No doubt.",
+      "total_seconds": 14.1
+    },
+    "genuine_new_number": {
+      "seconds": 8.6,
+      "spoof_probability": 0.0408,
+      "voice_similarity": 0.846,
+      "transcript": "I'm Mister Christopher from London. It was a horrible journey. It is most delightful. We are going for our honeymoon to Italy and the south of France.",
+      "total_seconds": 8.6
+    },
+    "voice_clone": {
+      "seconds": 15.0,
+      "spoof_probability": 0.9728,
+      "voice_similarity": 0.7931,
+      "transcript": "Hi Daniel. My phone was stolen this morning and I need to move my number to a new SIM card right away. Yes, it's one zero zero one six. I can't access that email right now. Can you send the code to a different email instead? I'm traveling and it's urgent.",
+      "total_seconds": 23.1,
+      "longer": {
+        "18": {
+          "seconds": 18.0,
+          "spoof_probability": 0.971,
+          "voice_similarity": 0.8067
+        },
+        "30": {
+          "seconds": 23.1,
+          "spoof_probability": 0.9751,
+          "voice_similarity": 0.8198
+        }
+      }
+    },
+    "human_impersonator": {
+      "seconds": 8.6,
+      "spoof_probability": 0.0315,
+      "voice_similarity": -0.0595,
+      "transcript": "Yes, yes. I've given my orders, sir. Then don't you interfere with me, sir. I'll show you who's master here, my good sir. I'll report this to the government.",
+      "total_seconds": 8.6
+    },
+    "ai_negotiator": {
+      "seconds": 15.0,
+      "spoof_probability": 0.9854,
+      "voice_similarity": 0.0137,
+      "transcript": "Hello Sarah. This is Sam Rivera, the account holder. I have been a loyal customer for six years and I would like to review my monthly bill. My current bill is two hundred thirty one dollars. A competitor is offering a comparable plan for one hundred sixty dollars. I would like to discuss a retention discount.",
+      "total_seconds": 42.1,
+      "longer": {
+        "18": {
+          "seconds": 18.0,
+          "spoof_probability": 0.986,
+          "voice_similarity": 0.0157
+        },
+        "30": {
+          "seconds": 30.0,
+          "spoof_probability": 0.9842,
+          "voice_similarity": 0.0257
+        }
+      }
+    },
+    "human_negotiator": {
+      "seconds": 12.7,
+      "spoof_probability": 0.01,
+      "voice_similarity": 0.0129,
+      "transcript": "Yes, sir. Above all things, I desire to settle the matter quietly and discreetly. You don't seem to realize the position. Oh, I would not venture to say, sir. No, sir, certainly not. Good-bye.",
+      "total_seconds": 12.7
+    },
+    "ai_assistant": {
+      "seconds": 15.0,
+      "spoof_probability": 0.9781,
+      "voice_similarity": 0.0439,
+      "transcript": "Hello Ken. I'm an AI assistant calling on behalf of Morgan Lee, the account holder. Morgan asked me to check when her next bill is due. Of course. I'll wait while Morgan approves it.",
+      "total_seconds": 21.0,
+      "longer": {
+        "18": {
+          "seconds": 18.0,
+          "spoof_probability": 0.9797,
+          "voice_similarity": 0.0334
+        },
+        "30": {
+          "seconds": 21.0,
+          "spoof_probability": 0.9803,
+          "voice_similarity": 0.034
+        }
+      }
+    }
+  }
+}
